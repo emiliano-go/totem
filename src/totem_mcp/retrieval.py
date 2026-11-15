@@ -17,12 +17,15 @@ type, scope, and trust adjustments.
 
 from __future__ import annotations
 
+import math
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import turso
 
 from .db import (
+    get_aliases_for_items,
     get_all_items,
     get_embeddings,
     get_relations_for_items,
@@ -32,6 +35,7 @@ from .db import (
 from .embeddings import configured_model, get_static_encoder
 from .hashing import hash_content
 from .ranking import DenseEncoder, cosine, rrf_fuse
+from .taxonomy import memory_class, provenance_tier
 
 MAX_QUERY_TERMS = 8
 MAX_CANDIDATES = 400
@@ -40,7 +44,21 @@ GRAPH_HOPS = 2
 GRAPH_DECAY = 0.5
 
 
-def content_text(item) -> str:
+@dataclass(frozen=True)
+class RetrievalOptions:
+    """Independent retrieval legs, used by benchmarks and ablations."""
+    semantic: bool = True
+    lexical: bool = True
+    paths: bool = True
+    tags: bool = True
+    relations: bool = True
+    aliases: bool = True
+    entities: bool = True
+    graph_hops: int = GRAPH_HOPS
+    decay: bool = False
+
+
+def content_text(item, aliases: list[str] | None = None) -> str:
     """Text used for lexical and dense representations of one memory."""
     meta = getattr(item, "metadata", None) or {}
     extra = []
@@ -52,7 +70,7 @@ def content_text(item) -> str:
             extra.extend(str(v) for v in value)
     parts = [
         item.title, item.statement, item.details or "",
-        " ".join(item.tags), " ".join(extra),
+        " ".join(item.tags), " ".join(extra), " ".join(aliases or []),
     ]
     return "\n".join(part for part in parts if part)
 
@@ -86,9 +104,17 @@ class EncoderBundle:
         return self.dense.encode(query)
 
 
-def get_encoder_bundle(conn: turso.Connection, items) -> EncoderBundle:
+def get_encoder_bundle(
+    conn: turso.Connection,
+    items,
+    aliases_by_item: dict[str, list[str]] | None = None,
+) -> EncoderBundle:
     """Embeddings for every item, reusing persisted static vectors."""
-    texts = [content_text(item) for item in items]
+    aliases_by_item = aliases_by_item or {}
+    texts = [
+        content_text(item, aliases_by_item.get(item.id))
+        for item in items
+    ]
     static = get_static_encoder()
     if static is not None:
         model = f"model2vec:{configured_model()}"
@@ -137,6 +163,10 @@ class Candidate:
     lexical: float = 0.0
     dense: float = 0.0
     path: float = 0.0
+    alias: float = 0.0
+    entity: float = 0.0
+    argument: float = 0.0
+    decay: float = 1.0
     tag: float = 0.0
     graph: float = 0.0
     validity: float = 1.0
@@ -236,21 +266,24 @@ def build_candidates(
     include_expired: bool = False,
     as_of: datetime | None = None,
     semantic: bool = True,
+    options: RetrievalOptions | None = None,
 ) -> tuple[list[Candidate], dict]:
     """Build fused candidates over the whole memory corpus."""
+    options = options or RetrievalOptions(semantic=semantic)
     items = get_all_items(conn)
     if not items:
         return [], {"backend": "off", "model": "", "dim": 0, "total": 0}
 
-    if semantic:
-        bundle = get_encoder_bundle(conn, items)
+    aliases_by_item = get_aliases_for_items(conn, [item.id for item in items])
+    if semantic and options.semantic:
+        bundle = get_encoder_bundle(conn, items, aliases_by_item)
     else:
         bundle = EncoderBundle(vectors={}, backend="off", model="", dim=0)
     by_id = {item.id: item for item in items}
     candidates: dict[str, Candidate] = {
         item.id: Candidate(item=item) for item in items
     }
-    for item in items:
+    for item in (items if options.aliases else []):
         state = temporal_state(item, as_of)
         candidates[item.id].state = state
         candidates[item.id].validity = 1.0 if state == "current" else 0.0
@@ -259,13 +292,63 @@ def build_candidates(
     tag_set = {tag.lower() for tag in (tags or [])}
     path_set = set(paths or [])
     query_set = set(terms)
+    query_norm = " ".join((query or "").lower().split())
+    alias_rank: dict[str, float] = {}
+    for item in items:
+        best = 0.0
+        for alias in aliases_by_item.get(item.id, []):
+            normalized = " ".join(alias.lower().split())
+            if not normalized:
+                continue
+            if query_norm and normalized == query_norm:
+                best = max(best, 1.0)
+            elif query_set and query_set <= set(normalized.split()):
+                best = max(best, 0.8)
+            elif query_set and len(set(normalized.split()) & query_set) >= 2:
+                best = max(best, 0.6)
+        if best:
+            alias_rank[item.id] = best
+
+    # Entity leg: only non-file entities. File paths stay on the path leg so a
+    # generic word cannot pull in every file whose name contains it.
+    entity_rank: dict[str, float] = {}
+    if query.strip() and options.entities:
+        weights = {
+            "symbol": 0.9, "component": 0.7, "rule": 0.8,
+            "package": 0.7, "pull_request": 0.7,
+        }
+        rows = conn.execute(
+            "SELECT e.kind, e.canonical, l.item_id "
+            "FROM memory_entities e "
+            "JOIN memory_entity_links l ON l.entity_id = e.id"
+        ).fetchall()
+        for kind, canonical, item_id in rows:
+            weight = weights.get(kind)
+            if weight is None:
+                continue
+            text = str(canonical or "").strip().lower()
+            if len(text) < 3:
+                continue
+            tokens = set(text.split())
+            if text in query_norm:
+                score = weight
+            elif tokens and tokens <= query_set:
+                score = weight * 0.8
+            elif len(tokens & query_set) >= 2:
+                score = weight * 0.5
+            else:
+                continue
+            if item_id in candidates:
+                entity_rank[item_id] = max(
+                    entity_rank.get(item_id, 0.0), score
+                )
 
     # Lexical leg: the full query plus each term, so a multiword query is not
     # silently ANDed into zero results.
     lexical_rank: dict[str, float] = {}
     queries = [query] if query.strip() else []
     queries.extend(terms)
-    for text in dict.fromkeys(queries):
+    for text in (dict.fromkeys(queries) if options.lexical else []):
         try:
             hits = search_fts(conn, text, include_stale=True, limit=limit)
         except Exception:
@@ -276,7 +359,7 @@ def build_candidates(
             )
 
     # Dense leg.
-    if semantic and query.strip() and bundle.vectors:
+    if semantic and options.semantic and query.strip() and bundle.vectors:
         query_vector = bundle.query_vector(query)
         for item in items:
             vector = bundle.vectors.get(item.id)
@@ -291,18 +374,18 @@ def build_candidates(
     symbol_ids: list[str] = []
     for item in items:
         candidate = candidates[item.id]
-        if path_set:
+        if path_set and options.paths:
             candidate.path, matched = _path_hits(item, path_set)
             if matched:
                 candidate.add_reason("path")
                 path_ids.append(item.id)
-        if tag_set:
+        if tag_set and options.tags:
             overlap = len(tag_set & {tag.lower() for tag in item.tags})
             candidate.tag = overlap / max(len(tag_set), 1)
             if overlap:
                 candidate.add_reason("tag")
                 tag_ids.append(item.id)
-        if query_set and _symbol_hit(item, query_set):
+        if query_set and options.paths and _symbol_hit(item, query_set):
             candidate.path = max(candidate.path, 0.75)
             candidate.add_reason("symbol")
             symbol_ids.append(item.id)
@@ -311,6 +394,14 @@ def build_candidates(
         if item_id in candidates:
             candidates[item_id].lexical = score
             candidates[item_id].add_reason("lexical")
+    for item_id, score in alias_rank.items():
+        if item_id in candidates:
+            candidates[item_id].alias = score
+            candidates[item_id].add_reason("alias")
+    for item_id, score in entity_rank.items():
+        if item_id in candidates:
+            candidates[item_id].entity = score
+            candidates[item_id].add_reason("entity")
 
     # Relation expansion from the strongest seeds.
     seed_ids = sorted(
@@ -320,14 +411,38 @@ def build_candidates(
             + candidates[item_id].dense
             + candidates[item_id].path
             + candidates[item_id].tag
+            + candidates[item_id].alias
+            + candidates[item_id].entity
         ),
         reverse=True,
     )[:GRAPH_SEEDS]
-    relations = get_relations_for_items(conn, seed_ids)
+    relations = (
+        get_relations_for_items(conn, seed_ids) if options.relations else []
+    )
     for item_id, score in _graph_scores(seed_ids, relations).items():
         if item_id in candidates:
             candidates[item_id].graph = score
             candidates[item_id].add_reason("relation")
+
+    argument_rank: dict[str, float] = {}
+    if options.relations:
+        rows = conn.execute(
+            "SELECT a.conclusion_id, p.premise_id FROM memory_arguments a "
+            "JOIN memory_argument_premises p ON p.argument_id = a.id"
+        ).fetchall()
+        seed_set = set(seed_ids)
+        for conclusion_id, premise_id in rows:
+            if conclusion_id in seed_set and premise_id in candidates:
+                argument_rank[premise_id] = max(
+                    argument_rank.get(premise_id, 0.0), 0.6
+                )
+            if premise_id in seed_set and conclusion_id in candidates:
+                argument_rank[conclusion_id] = max(
+                    argument_rank.get(conclusion_id, 0.0), 0.6
+                )
+    for item_id, score in argument_rank.items():
+        candidates[item_id].argument = score
+        candidates[item_id].add_reason("argument")
 
     # Reciprocal-rank fusion across independent legs.
     def ranked(attr: str) -> list[str]:
@@ -340,12 +455,59 @@ def build_candidates(
             if getattr(candidates[item_id], attr) > 0
         ]
 
-    fused = rrf_fuse([
-        ranked("lexical"), ranked("dense"), ranked("path"),
-        ranked("tag"), ranked("graph"),
-    ])
+    legs = []
+    if options.lexical:
+        legs.append(ranked("lexical"))
+    if options.semantic:
+        legs.append(ranked("dense"))
+    if options.paths:
+        legs.append(ranked("path"))
+    if options.tags:
+        legs.append(ranked("tag"))
+    if options.relations:
+        legs.append(ranked("graph"))
+    if options.aliases:
+        legs.append(ranked("alias"))
+    if options.entities:
+        legs.append(ranked("entity"))
+    if options.relations:
+        legs.append(ranked("argument"))
+    fused = rrf_fuse(legs)
     for item_id, candidate in candidates.items():
         candidate.fused = fused.get(item_id, 0.0)
+
+    if options.decay or os.environ.get("TOTEM_RANK_DECAY", "").strip().lower() in {
+        "1", "on", "true", "yes",
+    }:
+        now = datetime.now(timezone.utc)
+        for candidate in candidates.values():
+            item = candidate.item
+            tier = provenance_tier(item)
+            if tier == "verified":
+                continue
+            if memory_class(
+                item.type.value, item.metadata,
+                file_state=(item.metadata or {}).get("fileKind") == "file_tldr",
+            ) not in ("operational", "episodic"):
+                continue
+            try:
+                updated = datetime.fromisoformat(
+                    item.updated_at.replace("Z", "+00:00")
+                )
+                age_days = max(
+                    0.0, (now - updated).total_seconds() / 86400.0
+                )
+            except ValueError:
+                age_days = 30.0
+            row = conn.execute(
+                "SELECT access_count FROM memory_items WHERE id = ?",
+                (item.id,),
+            ).fetchone()
+            access = min(1.0, float(row[0] or 0) / 20.0) if row else 0.0
+            factor = 0.55 + 0.35 * math.exp(-age_days / 90.0) + 0.10 * access
+            candidate.decay = max(0.50, min(1.10, factor))
+            if candidate.decay < 0.99:
+                candidate.add_reason("decay")
 
     if not (query.strip() or tags or paths):
         # No query signals at all: return recent items rather than nothing.

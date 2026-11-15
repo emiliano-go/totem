@@ -9,6 +9,9 @@ from totem_mcp.tools import (
     memory_create,
     memory_decay,
     memory_dedupe_entities,
+    memory_dedupe_file_state,
+    memory_backfill_provenance,
+    memory_entity_cleanup,
     memory_file_context,
     memory_graph,
     memory_heat,
@@ -79,6 +82,72 @@ def test_dedupe_merges_path_symbol_entities(fresh_db):
         "SELECT COUNT(*) FROM memory_entity_links WHERE entity_id = ?",
         (file_id,),
     ).fetchone()[0] >= 1
+
+
+def test_entity_cleanup_removes_heading_and_temp_entities(fresh_db):
+    from totem_mcp.db import link_entity, upsert_entity
+
+    heading = upsert_entity(fresh_db, "symbol", "1. Parse the input")
+    temp = upsert_entity(fresh_db, "file", ".pr-worktrees/x/a.py")
+    unlinked = upsert_entity(fresh_db, "symbol", "orphan_symbol")
+    result = memory_entity_cleanup(fresh_db)
+    assert result["removed"] >= 3
+    remaining = {
+        row[0] for row in fresh_db.execute(
+            "SELECT id FROM memory_entities"
+        ).fetchall()
+    }
+    assert heading not in remaining
+    assert temp not in remaining
+    assert unlinked not in remaining
+
+
+def test_file_state_dedupe_by_normalized_path(fresh_db):
+    root = Path(project_root(fresh_db))
+    _write(root, "src/a.py", '"""Alpha."""\n')
+    first = memory_create(
+        fresh_db, type="implementation", title="File: src/a.py",
+        statement="Alpha module.", tags=["file-tldr"],
+        metadata={
+            "fileKind": "file_tldr", "path": "src/a.py", "subject": "src/a.py",
+            "kind": "module", "blobHash": "a" * 64,
+        },
+    )
+    second = memory_create(
+        fresh_db, type="implementation", title="File: src/a.py",
+        statement="Alpha module duplicate.", tags=["file-tldr"],
+        metadata={
+            "fileKind": "file_tldr", "path": str(root / "src/a.py"),
+            "subject": "src/a.py", "kind": "module", "blobHash": "b" * 64,
+        },
+    )
+    report = memory_dedupe_file_state(fresh_db, apply=True)
+    assert report["removed"] == 1
+    active = fresh_db.execute(
+        "SELECT COUNT(*) FROM memory_items WHERE status != 'deleted' "
+        "AND json_extract(metadata, '$.fileKind') = 'file_tldr'"
+    ).fetchone()[0]
+    assert active == 1
+
+
+def test_backfill_provenance_from_evidence(fresh_db):
+    root = Path(project_root(fresh_db))
+    _write(root, "src/b.py", '"""Beta."""\n')
+    item = memory_create(
+        fresh_db, type="gotcha", title="Beta", statement="Beta is a module.",
+        tags=["beta"],
+        evidence=[{
+            "path": "src/b.py", "startLine": 1, "endLine": 1,
+            "contentHash": "c" * 64, "capturedAt": "2026-01-01T00:00:00+00:00",
+        }],
+    )
+    report = memory_backfill_provenance(fresh_db)
+    assert report["records"] >= 1
+    rows = fresh_db.execute(
+        "SELECT source_kind FROM memory_provenance WHERE item_id = ?",
+        (item["id"],),
+    ).fetchall()
+    assert rows and rows[0][0] in ("file", "session")
 
 
 def test_rollup_builds_module_summary(fresh_db):
@@ -172,8 +241,9 @@ def test_relations_are_bi_temporal(fresh_db):
 def test_maintenance_runs_all_cycles(fresh_db):
     result = memory_maintenance(fresh_db, apply=False)
     assert set(result) == {
-        "entities", "dedupe", "evidence", "revalidate", "rollup", "decay",
-        "consolidate",
+        "entities", "dedupe", "entityCleanup", "fileStateDedupe",
+        "provenance", "evidence", "revalidate",
+        "rollup", "arguments", "decay", "consolidate",
     }
 
 

@@ -244,3 +244,22 @@ def test_stale_verification_labelled(fresh_db, sample_file):
 
     text = _serialize_item(get_item(fresh_db, item["id"]))
     assert "(verification stale)" in text
+
+
+def test_derived_module_summary_does_not_enter_default_context(fresh_db):
+    from totem_mcp.tools import memory_quality
+
+    module = memory_create(
+        fresh_db, type="architecture", title="Module: queue",
+        statement="Module queue contains queue files.",
+        tags=["rollup"], metadata={
+            "kind": "module_summary", "pathPrefix": "src/queue",
+            "generated": True, "provenanceTier": "derived",
+            "component": "rollup:src/queue",
+            "responsibility": "queue files",
+        },
+    )
+    result = engineering_context(fresh_db, tags=["rollup"], task="module queue")
+    assert module["id"] not in result["selectedIds"]
+    quality = memory_quality(fresh_db)
+    assert quality["digest"][0]["tier"] == "derived"

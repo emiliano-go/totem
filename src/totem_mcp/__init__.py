@@ -1,3 +1,3 @@
 """totem: persistent memory for engineering agents."""
 
-__version__ = "0.1.0"
+__version__ = "0.12.0"

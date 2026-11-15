@@ -43,3 +43,29 @@ def test_quality_counts_duplicate_titles(fresh_db):
         )
     report = memory_quality(fresh_db)
     assert report["duplicateTitles"] == 1
+
+
+def test_stale_quality_counts_items_not_evidence(fresh_db, tmp_path):
+    missing_a = tmp_path / "gone_a.py"
+    missing_b = tmp_path / "gone_b.py"
+    memory_create(
+        fresh_db,
+        type="decision",
+        title="Two sources",
+        statement="The contract is supported by two files.",
+        tags=["contract"],
+        evidence=[
+            {
+                "path": str(missing_a), "startLine": 1, "endLine": 2,
+                "contentHash": "a" * 64, "capturedAt": "2026-01-01T00:00:00+00:00",
+            },
+            {
+                "path": str(missing_b), "startLine": 1, "endLine": 2,
+                "contentHash": "b" * 64, "capturedAt": "2026-01-01T00:00:00+00:00",
+            },
+        ],
+    )
+    report = memory_quality(fresh_db)
+    assert report["staleEvidence"]["items"] == 1
+    assert sum(report["staleEvidence"]["byClass"].values()) == 1
+    assert sum(report["staleEvidence"]["byTier"].values()) == 1

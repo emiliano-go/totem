@@ -77,6 +77,9 @@ def evaluate(cases: list[Case], runner, k: int = 10) -> dict:
     recalls: list[float] = []
     reciprocal: list[float] = []
     ndcg: list[float] = []
+    hit1: list[float] = []
+    hit10: list[float] = []
+    average_precision: list[float] = []
     latencies: list[float] = []
     abstention_hits = 0
     abstention_total = 0
@@ -101,10 +104,16 @@ def evaluate(cases: list[Case], runner, k: int = 10) -> dict:
                 recalls.append(1.0)
                 reciprocal.append(1.0)
                 ndcg.append(1.0)
+                hit1.append(1.0)
+                hit10.append(1.0)
+                average_precision.append(1.0)
             else:
                 recalls.append(0.0)
                 reciprocal.append(0.0)
                 ndcg.append(0.0)
+                hit1.append(0.0)
+                hit10.append(0.0)
+                average_precision.append(0.0)
         elif expected:
             recall = len(expected & set(selected)) / len(expected)
             rr = 0.0
@@ -119,9 +128,25 @@ def evaluate(cases: list[Case], runner, k: int = 10) -> dict:
                 for rank in range(1, min(len(expected), k) + 1)
             )
             ndcg.append(min(1.0, dcg / ideal) if ideal else 0.0)
+            hit1.append(1.0 if selected and selected[0] in expected else 0.0)
+            hit10.append(
+                1.0 if any(item_id in expected for item_id in selected[:10]) else 0.0
+            )
+            relevant_seen = 0
+            precision_sum = 0.0
+            for rank, item_id in enumerate(selected, start=1):
+                if item_id in expected:
+                    relevant_seen += 1
+                    precision_sum += relevant_seen / rank
+            average_precision.append(
+                precision_sum / max(1, min(len(expected), k))
+            )
         else:
             recall, rr = 1.0, 1.0
             ndcg.append(1.0)
+            hit1.append(1.0)
+            hit10.append(1.0)
+            average_precision.append(1.0)
         recalls.append(recall)
         reciprocal.append(rr)
         details.append({
@@ -138,6 +163,9 @@ def evaluate(cases: list[Case], runner, k: int = 10) -> dict:
         f"recall_at_{k}": round(statistics.fmean(recalls), 4) if recalls else 0.0,
         "mrr": round(statistics.fmean(reciprocal), 4) if reciprocal else 0.0,
         f"ndcg_at_{k}": round(statistics.fmean(ndcg), 4) if ndcg else 0.0,
+        f"hit_at_1": round(statistics.fmean(hit1), 4) if hit1 else 0.0,
+        f"hit_at_10": round(statistics.fmean(hit10), 4) if hit10 else 0.0,
+        "map": round(statistics.fmean(average_precision), 4) if average_precision else 0.0,
         "abstention_accuracy": (
             round(abstention_hits / abstention_total, 4)
             if abstention_total else None
@@ -175,3 +203,45 @@ def gate(baseline: dict, candidate: dict, tolerance: float = 0.02,
         "tolerance": tolerance,
         "p95_budget": p95_ms,
     }
+
+
+def evaluate_sweep(cases: list[Case], runner, ks: list[int]) -> dict:
+    """Run the same cases at several cutoffs, returning one report per k."""
+    return {
+        f"k={k}": evaluate(cases, runner, k=k)
+        for k in sorted({max(1, int(value)) for value in ks})
+    }
+
+
+def evaluate_ablation(
+    cases: list[Case],
+    runner,
+    variants: dict[str, object],
+    k: int = 10,
+) -> dict:
+    """Run one retrieval configuration per variant.
+
+    ``runner(case, variant)`` must return an engineering_context result. The
+    report includes each variant and the delta against the ``full`` variant.
+    """
+    reports = {
+        name: evaluate(cases, lambda case, v=variant: runner(case, v), k=k)
+        for name, variant in variants.items()
+    }
+    baseline = reports.get("full")
+    if baseline is not None:
+        recall_key = f"recall_at_{k}"
+        for name, report in reports.items():
+            report["delta"] = {
+                "recall": round(
+                    report.get(recall_key, 0.0) - baseline.get(recall_key, 0.0), 4
+                ),
+                "mrr": round(
+                    report.get("mrr", 0.0) - baseline.get("mrr", 0.0), 4
+                ),
+                "ndcg": round(
+                    report.get(f"ndcg_at_{k}", 0.0)
+                    - baseline.get(f"ndcg_at_{k}", 0.0), 4
+                ),
+            }
+    return reports

@@ -24,7 +24,8 @@ from .learning import load_reranker
 from .paths import project_root
 from .models import Conflict, MemoryStatus, MemoryType, scope_kind
 from .ranking import MemoryReranker
-from .retrieval import build_candidates
+from .retrieval import Candidate, build_candidates
+from .taxonomy import is_file_state as _is_file_state, provenance_tier
 from pathlib import Path
 
 # Statuses to skip in context output
@@ -37,17 +38,6 @@ _SKIP_STATUSES = {
 
 # Types that get 1.25x score multiplier (spec §11)
 _BOOSTED_TYPES = {MemoryType.INVARIANT, MemoryType.CONSTRAINT, MemoryType.AMBIGUITY}
-
-
-def _is_file_state(item) -> bool:
-    metadata = item.metadata or {}
-    if metadata.get("fileKind") == "file_tldr":
-        return True
-    return (
-        item.type.value == "implementation"
-        and item.title.startswith("File:")
-        and item.statement.startswith(("Read ", "Patched ", "Changed "))
-    )
 
 
 def _semantic_enabled() -> bool:
@@ -154,6 +144,13 @@ def _score_item(
         score *= 1.10
     if item.status == MemoryStatus.POTENTIALLY_STALE:
         score *= 0.5
+    tier = provenance_tier(item)
+    if tier == "derived":
+        score *= 0.85
+    elif tier == "operational" and not paths:
+        score *= 0.70
+    elif tier == "verified":
+        score *= 1.05
     if semantic_score:
         # Fusion is a boost, never enough to override the deterministic scope
         # and type precedence that follows.
@@ -271,6 +268,10 @@ def engineering_context(
     as_of: str | None = None,
     include_expired: bool = False,
     include_file_state: bool = False,
+    include_derived: bool = False,
+    retrieval_options=None,
+    include_user: bool = True,
+    seed_ids: list[str] | None = None,
 ) -> dict:
     """Assemble engineering context.
 
@@ -296,6 +297,7 @@ def engineering_context(
         conn, query, tags, paths,
         include_stale=True, include_expired=True, as_of=moment,
         semantic=_semantic_enabled(),
+        options=retrieval_options,
     )
     embedding_backend = project_meta.get("backend", "off")
     candidate_meta = project_meta
@@ -307,7 +309,7 @@ def engineering_context(
 
     db_user_ids: set[str] = set()
     user_db_path = get_user_db_path()
-    if user_db_path.exists():
+    if include_user and user_db_path.exists():
         user_conn = None
         try:
             user_conn = connect(user_db_path)
@@ -316,6 +318,7 @@ def engineering_context(
                 user_conn, query, tags, paths,
                 include_stale=True, include_expired=True, as_of=moment,
                 semantic=_semantic_enabled(),
+                options=retrieval_options,
             )
             for candidate in user_candidates:
                 if candidate.item.id in seen_ids:
@@ -343,6 +346,35 @@ def engineering_context(
             item_id for item_id in db_user_ids
             if item_id in candidate_by_id
         }
+    if not include_derived:
+        kept_items = []
+        for item in all_items:
+            candidate = candidate_by_id.get(item.id)
+            reasons = set(candidate.reasons) if candidate else set()
+            if provenance_tier(item) != "derived" or (
+                {"path", "relation", "alias", "entity"} & reasons
+            ):
+                kept_items.append(item)
+        all_items = kept_items
+        allowed = {item.id for item in all_items}
+        candidate_by_id = {
+            item_id: candidate for item_id, candidate in candidate_by_id.items()
+            if item_id in allowed
+        }
+        db_user_ids = {item_id for item_id in db_user_ids if item_id in allowed}
+
+    seed_ids = list(dict.fromkeys(seed_ids or []))
+    for item_id in seed_ids:
+        if item_id in candidate_by_id:
+            candidate_by_id[item_id].add_reason("seed")
+            continue
+        item = get_item(conn, item_id)
+        if item is None:
+            continue
+        all_items.append(item)
+        candidate = Candidate(item=item)
+        candidate.add_reason("seed")
+        candidate_by_id[item_id] = candidate
 
     # Candidate reasons explain the retrieval leg that surfaced each item.
     path_matched = {
@@ -356,8 +388,9 @@ def engineering_context(
     semantic_ids = {
         item_id for item_id, candidate in candidate_by_id.items()
         if candidate.lexical > 0 or candidate.dense >= 0.25
+        or candidate.alias > 0 or candidate.entity > 0
     }
-    extra_ids = path_matched | relation_hop_ids | semantic_ids
+    extra_ids = path_matched | relation_hop_ids | semantic_ids | set(seed_ids)
     if semantic_candidates is not None:
         try:
             external_ids = set(semantic_candidates(task or "") or [])
@@ -420,6 +453,8 @@ def engineering_context(
         )
         if candidate is not None and candidate.state == "expired":
             score *= 0.5
+        if candidate is not None:
+            score *= candidate.decay
         if reranker is not None and reranker.weights is not None and candidate is not None:
             blended = 1.0 / (
                 1.0 + math.exp(-reranker.score(
@@ -441,6 +476,8 @@ def engineering_context(
         item_id for item_id, candidate in candidate_by_id.items()
         if candidate.lexical > 0
         or candidate.dense >= 0.25
+        or candidate.alias > 0
+        or candidate.entity > 0
         or bool({"tag", "path", "relation"} & set(candidate.reasons))
     } | db_user_ids | extra_ids
     top_score = max(
@@ -719,6 +756,16 @@ def engineering_context(
             reasons.append("relation-hop")
         if item_id in semantic_ids:
             reasons.append("semantic")
+        if item_id in seed_ids:
+            reasons.append("seed")
+        candidate = candidate_by_id.get(item_id)
+        if candidate is not None:
+            if candidate.alias > 0:
+                reasons.append("alias")
+            if candidate.entity > 0:
+                reasons.append("entity")
+            if candidate.argument > 0:
+                reasons.append("argument")
         if item and tag_set and (set(item.tags) & tag_set):
             reasons.append("tag")
         if item and _task_scope_matches(item, task_words):

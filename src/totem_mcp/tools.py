@@ -26,6 +26,14 @@ from .db import (
     upsert_locator,
     get_all_relations,
     get_all_entities,
+    get_aliases,
+    get_aliases_for_items,
+    get_provenance,
+    add_alias,
+    add_provenance,
+    coverage_status,
+    mark_coverage,
+    reset_coverage,
     get_entities_for_item,
     get_items_for_entity,
     get_history,
@@ -53,8 +61,29 @@ from .db import (
     update_item_row,
     verify_history,
 )
-from .hashing import check_staleness, hash_content, hash_symbol, verification_fresh
+from .hashing import (
+    check_staleness,
+    hash_content,
+    hash_symbol,
+    locate_symbol,
+    verification_fresh,
+)
+from .identity import identity_candidates, merge_identity
+from .arguments import (
+    create_argument,
+    delete_argument,
+    list_arguments,
+    simplify_arguments,
+)
 from .ranking import cosine
+from .taxonomy import (
+    entity_candidates as _taxonomy_entity_candidates,
+    is_file_state as _is_file_state_item,
+    is_temp_path as _is_temp_path,
+    memory_class as _memory_class,
+    provenance_tier as _provenance_tier,
+    under_prefix as _under_prefix,
+)
 from .paths import EvidencePathError, contained_path, project_root
 from .models import (
     LIMITS,
@@ -178,6 +207,10 @@ def memory_create(
     scope: str | None = None,
     valid_from: str | None = None,
     valid_to: str | None = None,
+    event_time: str | None = None,
+    aliases: list[str] | None = None,
+    provenance: list[dict] | None = None,
+    link_to: str | None = None,
     supersedes_id: str | None = None,
     actor: str | None = None,
     session: str | None = None,
@@ -233,6 +266,34 @@ def memory_create(
             raise ValueError("scope must be one of: " + ", ".join(SCOPE_KINDS))
 
     tags = _normalize_tags(tags)
+    alias_texts = list(dict.fromkeys(
+        str(alias).strip() for alias in (aliases or []) if str(alias).strip()
+    ))[:20]
+    if link_to:
+        target = get_item(conn, link_to)
+        if target is None:
+            raise ValueError(f"link_to item not found: {link_to}")
+        for alias in alias_texts:
+            add_alias(conn, target.id, alias, source="memory_create:link")
+        _add_provenance_records(conn, target.id, provenance)
+        if event_time and not target.event_time:
+            update_item_row(
+                conn, target.id,
+                {"event_time": event_time, "updated_at": _now()},
+            )
+        insert_history(
+            conn, target.id, "identity_linked", field="aliases",
+            new_value=", ".join(alias_texts) or None,
+            reason="explicit link_to", source="memory_create",
+            actor=actor, session=session, request_id=request_id,
+        )
+        return {
+            "id": target.id,
+            "status": target.status.value,
+            "linked": True,
+            "duplicate": True,
+            "aliases": alias_texts,
+        }
     mem_type = MemoryType(type)
     if mem_type == MemoryType.INVARIANT:
         if not metadata or "verificationMethod" not in metadata:
@@ -266,6 +327,7 @@ def memory_create(
         scope=scope,
         valid_from=valid_from or None,
         valid_to=valid_to or None,
+        event_time=event_time or None,
     )
 
     superseded = None
@@ -277,6 +339,9 @@ def memory_create(
     # Density: an identical claim updates rather than duplicates (indexed lookup).
     existing_item = find_by_statement_normalized(conn, statement)
     if existing_item is not None:
+        for alias in alias_texts:
+            add_alias(conn, existing_item.id, alias, source="memory_create")
+        _add_provenance_records(conn, existing_item.id, provenance)
         return {
             "id": existing_item.id,
             "status": existing_item.status.value,
@@ -288,6 +353,11 @@ def memory_create(
         }
 
     conflicts = detect_conflicts(conn, item)
+    identity_matches = identity_candidates(
+        conn, statement, title=title, aliases=alias_texts,
+        evidence_paths=[entry.path for entry in parsed_evidence],
+        limit=3,
+    )
 
     # Dedup: warn if title already exists
     existing = find_by_title(conn, title)
@@ -299,6 +369,9 @@ def memory_create(
         )
 
     insert_item(conn, item)
+    for alias in alias_texts:
+        add_alias(conn, item.id, alias, source="memory_create")
+    _add_provenance_records(conn, item.id, provenance)
     _link_item_entities(conn, item.id, {**metadata, "tags": tags})
     insert_history(
         conn, item.id, "created", source="memory_create",
@@ -333,6 +406,7 @@ def memory_create(
         "status": item.status.value,
         "warnings": warnings or None,
         "conflicts": [c.model_dump(by_alias=True) for c in conflicts] or None,
+        "identityCandidates": identity_matches or None,
     }
 
 
@@ -397,6 +471,8 @@ def memory_get(
             warnings.append("Verification voided: evidence changed since verified")
 
     result = item.model_dump(by_alias=True)
+    result["aliases"] = [entry["alias"] for entry in get_aliases(conn, id)]
+    result["provenance"] = get_provenance(conn, id)
     if warnings:
         result["warnings"] = warnings
     return result
@@ -419,6 +495,8 @@ def memory_update(
     metadata: dict | None = None,
     valid_from: str | None = None,
     valid_to: str | None = None,
+    event_time: str | None = None,
+    aliases: list[str] | None = None,
     actor: str | None = None,
     session: str | None = None,
     request_id: str | None = None,
@@ -495,6 +573,16 @@ def memory_update(
     if valid_to is not None:
         changes.append(("valid_to", item.valid_to, valid_to or None))
         fields["valid_to"] = valid_to or None
+    if event_time is not None:
+        changes.append(("event_time", item.event_time, event_time or None))
+        fields["event_time"] = event_time or None
+    if aliases is not None:
+        alias_texts = list(dict.fromkeys(
+            str(alias).strip() for alias in aliases if str(alias).strip()
+        ))[:20]
+        for alias in alias_texts:
+            add_alias(conn, id, alias, source="memory_update")
+        changes.append(("aliases", None, json.dumps(alias_texts)))
 
     # Reconstruct the resulting item and validate it exactly like create/import
     # do, so update cannot produce a state create would reject.
@@ -519,6 +607,8 @@ def memory_update(
         new_status = MemoryStatus(status)
         validate_status_transition(item.status, new_status)
         resulting["status"] = new_status
+    if event_time is not None:
+        resulting["eventTime"] = event_time or None
     MemoryItem.model_validate(resulting)
 
     update_item_row(conn, id, fields)
@@ -731,21 +821,33 @@ def memory_quality(conn: turso.Connection) -> dict:
                 stale = True
             if stale:
                 stale_evidence += 1
+                first_stale = item.id not in stale_items
                 stale_items.add(item.id)
-                stale_classes[_memory_class(
-                    item.type.value, item.metadata, file_state=_is_file_state_item(item),
-                )] += 1
-                stale_tiers[_provenance_tier(item)] += 1
+                if first_stale:
+                    stale_classes[_memory_class(
+                        item.type.value, item.metadata,
+                        file_state=_is_file_state_item(item),
+                    )] += 1
+                    stale_tiers[_provenance_tier(item)] += 1
 
     def count(table: str) -> int:
         row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
         return int(row[0]) if row else 0
 
-    digest = sorted(
-        durable,
+    curated_digest = sorted(
+        [
+            item for item in durable
+            if _provenance_tier(item) in ("curated", "verified")
+        ],
         key=lambda item: (item.importance, item.updated_at),
         reverse=True,
-    )[:5]
+    )
+    derived_digest = sorted(
+        [item for item in durable if _provenance_tier(item) == "derived"],
+        key=lambda item: (item.importance, item.updated_at),
+        reverse=True,
+    )
+    digest = (curated_digest or derived_digest)[:5]
     entity_kinds = Counter(
         row[0] for row in conn.execute(
             "SELECT kind FROM memory_entities"
@@ -814,9 +916,19 @@ def memory_quality(conn: turso.Connection) -> dict:
         },
         "duplicateTitles": duplicate_titles,
         "relations": count("memory_relations"),
+        "arguments": count("memory_arguments"),
         "checks": count("memory_checks"),
         "feedback": count("memory_feedback"),
         "embeddings": count("memory_embeddings"),
+        "aliases": count("memory_aliases"),
+        "provenanceRecords": count("memory_provenance"),
+        "provenanceCoverage": int(
+            conn.execute(
+                "SELECT COUNT(DISTINCT item_id) FROM memory_provenance"
+            ).fetchone()[0]
+        ),
+        "coverage": count("memory_coverage"),
+        "eventTime": sum(1 for item in items if item.event_time),
         "entities": count("memory_entities"),
         "entityQuality": {
             "byKind": dict(entity_kinds),
@@ -892,6 +1004,7 @@ def memory_evidence_refresh(
     ids: list[str] | None = None,
     dry_run: bool = True,
     repair_orphans: bool = False,
+    prune_orphaned: bool = False,
     actor: str | None = None,
 ) -> dict:
     """Re-hash evidence, relocate symbols, and report orphaned paths."""
@@ -901,19 +1014,43 @@ def memory_evidence_refresh(
     items = [item for item in all_items if not wanted or item.id in wanted]
     refreshed: list[str] = []
     orphaned: list[dict] = []
+    warnings: list[dict] = []
     unchanged = 0
     for item in items:
         if _is_file_state_item(item):
             rel = str((item.metadata or {}).get("path") or "")
-            if not rel or not (Path(root) / rel).exists():
+            try:
+                resolved = contained_path(rel, root) if rel else None
+            except EvidencePathError:
+                resolved = None
+            if resolved is None or not resolved.exists():
                 orphaned.append({"id": item.id, "title": item.title, "path": rel})
+                if prune_orphaned and not dry_run:
+                    soft_delete(conn, item.id)
+                    insert_history(
+                        conn, item.id, "orphaned_pruned",
+                        reason="file-state source is outside the project or missing",
+                        source="memory_evidence_refresh", actor=actor,
+                    )
                 continue
             if not dry_run:
                 result = memory_file_context(conn, rel, refresh=True)
+                if result.get("error"):
+                    orphaned.append({
+                        "id": item.id, "title": item.title, "path": rel,
+                    })
+                    if prune_orphaned:
+                        soft_delete(conn, item.id)
+                        insert_history(
+                            conn, item.id, "orphaned_pruned",
+                            reason=result["error"],
+                            source="memory_evidence_refresh", actor=actor,
+                        )
+                    continue
                 if result.get("changed") or result.get("created"):
                     refreshed.append(item.id)
             else:
-                text = (Path(root) / rel).read_text(
+                text = resolved.read_text(
                     encoding="utf-8", errors="replace",
                 )
                 if hash_content(text) == (item.metadata or {}).get("blobHash"):
@@ -922,6 +1059,7 @@ def memory_evidence_refresh(
                     refreshed.append(item.id)
             continue
         changed = False
+        verification_broken = False
         updated_evidence: list[Evidence] = []
         for evidence in item.evidence:
             path = Path(evidence.path)
@@ -965,6 +1103,10 @@ def memory_evidence_refresh(
                 hash_symbol(path, evidence.symbol, text)
                 if evidence.symbol else None
             )
+            symbol_range = (
+                locate_symbol(path, evidence.symbol, text)
+                if evidence.symbol else None
+            )
             if blob_hash == evidence.blob_hash and (
                 evidence.symbol is None
                 or symbol_hash == evidence.symbol_hash
@@ -972,12 +1114,62 @@ def memory_evidence_refresh(
                 unchanged += 1
                 updated_evidence.append(evidence)
                 continue
+            # A moved-but-unchanged symbol is still valid knowledge. Update its
+            # localized range without retracting verification.
+            if (
+                evidence.symbol
+                and symbol_hash is not None
+                and evidence.symbol_hash
+                and symbol_hash == evidence.symbol_hash
+            ):
+                start_line, end_line = symbol_range or (
+                    evidence.start_line, evidence.end_line,
+                )
+                if (
+                    blob_hash == evidence.blob_hash
+                    and start_line == evidence.start_line
+                    and end_line == evidence.end_line
+                ):
+                    unchanged += 1
+                    updated_evidence.append(evidence)
+                    continue
+                changed = True
+                updated_evidence.append(Evidence(
+                    path=evidence.path,
+                    startLine=start_line,
+                    endLine=end_line,
+                    contentHash=evidence.content_hash,
+                    kind=evidence.kind,
+                    capturedAt=_now(),
+                    blobHash=blob_hash,
+                    symbol=evidence.symbol,
+                    symbolHash=symbol_hash,
+                ))
+                continue
             changed = True
+            verification_broken = True
+            if evidence.symbol and symbol_hash is None:
+                warnings.append({
+                    "id": item.id,
+                    "title": item.title,
+                    "path": evidence.path,
+                    "warning": f"symbol {evidence.symbol!r} is no longer resolvable",
+                })
+            if evidence.symbol and symbol_range is not None:
+                start_line, end_line = symbol_range
+                line_text = "\n".join(
+                    text.splitlines()[start_line - 1:end_line]
+                )
+                content_hash = hash_content(line_text)
+            else:
+                start_line = 1
+                end_line = max(1, text.count("\n") + 1)
+                content_hash = blob_hash
             updated_evidence.append(Evidence(
                 path=evidence.path,
-                startLine=1,
-                endLine=max(1, text.count("\n") + 1),
-                contentHash=blob_hash,
+                startLine=start_line,
+                endLine=end_line,
+                contentHash=content_hash,
                 kind=evidence.kind,
                 capturedAt=_now(),
                 blobHash=blob_hash,
@@ -987,21 +1179,27 @@ def memory_evidence_refresh(
         if changed:
             refreshed.append(item.id)
             if not dry_run:
+                fields: dict = {
+                    "evidence": json.dumps(
+                        [evidence.model_dump(by_alias=True)
+                         for evidence in updated_evidence]
+                    ),
+                    "updated_at": _now(),
+                }
+                if verification_broken:
+                    fields["verified_at"] = None
+                    fields["verified_commit"] = None
                 update_item_row(
-                    conn, item.id,
-                    {
-                        "evidence": json.dumps(
-                            [evidence.model_dump(by_alias=True)
-                             for evidence in updated_evidence]
-                        ),
-                        "verified_at": None,
-                        "verified_commit": None,
-                        "updated_at": _now(),
-                    },
+                    conn, item.id, fields,
                 )
                 insert_history(
                     conn, item.id, "evidence_refreshed",
-                    field="evidence", reason="source content changed",
+                    field="evidence",
+                    reason=(
+                        "source content changed"
+                        if verification_broken
+                        else "symbol range moved; body unchanged"
+                    ),
                     source="memory_evidence_refresh", actor=actor,
                 )
     return {
@@ -1011,6 +1209,8 @@ def memory_evidence_refresh(
         "unchanged": unchanged,
         "orphaned": orphaned,
         "orphanedCount": len(orphaned),
+        "warnings": warnings,
+        "warningCount": len(warnings),
     }
 
 
@@ -1019,16 +1219,23 @@ def _find_evidence_replacement(root: str | Path, path: str) -> Path | None:
     source = Path(path)
     suffix_parts = source.parts[-2:]
     suffix = "/".join(suffix_parts)
-    matches = [
-        candidate for candidate in Path(root).rglob(source.name)
-        if candidate.is_file()
-        and not _is_temp_path(candidate.as_posix())
-        and not any(
+    matches: list[Path] = []
+    for candidate in Path(root).rglob(source.name):
+        if len(matches) > 8:
+            break
+        if not candidate.is_file():
+            continue
+        relative = candidate.relative_to(Path(root))
+        if _is_temp_path(relative.as_posix()):
+            continue
+        if any(
             part in {"site-packages", ".cache", "_test-env", "packaging"}
-            for part in candidate.parts
-        )
-        and candidate.as_posix().endswith(suffix)
-    ]
+            for part in relative.parts
+        ):
+            continue
+        if not relative.as_posix().endswith(suffix):
+            continue
+        matches.append(candidate)
     return matches[0] if len(matches) == 1 else None
 
 
@@ -1108,6 +1315,247 @@ def memory_relate(
 def memory_relations(conn: turso.Connection, id: str) -> list[dict]:
     """All relations involving one memory."""
     return get_relations_for_item(conn, id)
+
+
+@atomic
+def memory_aliases(
+    conn: turso.Connection,
+    action: str = "list",
+    item_id: str | None = None,
+    alias: str | None = None,
+    source: str | None = None,
+    limit: int = 200,
+) -> dict:
+    """Add or list alternate phrasings for one or more memories."""
+    if action == "add":
+        if item_id is None or alias is None:
+            raise ValueError("item_id and alias are required for add")
+        if get_item(conn, item_id) is None:
+            raise ValueError(f"item not found: {item_id}")
+        record = add_alias(conn, item_id, alias, source=source or "memory_aliases")
+        if record is not None:
+            insert_history(
+                conn, item_id, "alias_added", field="aliases",
+                new_value=record["alias"], source="memory_aliases",
+            )
+        return {"action": "add", "alias": record}
+    if action != "list":
+        raise ValueError("action must be add or list")
+    if item_id is not None:
+        if get_item(conn, item_id) is None:
+            raise ValueError(f"item not found: {item_id}")
+        return {"action": "list", "itemId": item_id, "aliases": get_aliases(conn, item_id)}
+    rows = conn.execute(
+        "SELECT item_id, alias, normalized, source, created_at "
+        "FROM memory_aliases ORDER BY created_at DESC LIMIT ?",
+        (max(1, min(int(limit), 1000)),),
+    ).fetchall()
+    return {
+        "action": "list",
+        "aliases": [
+            {
+                "itemId": row[0], "alias": row[1], "normalized": row[2],
+                "source": row[3], "createdAt": row[4],
+            }
+            for row in rows
+        ],
+    }
+
+
+@atomic
+def memory_provenance(
+    conn: turso.Connection,
+    action: str = "list",
+    item_id: str | None = None,
+    source_kind: str | None = None,
+    source_id: str | None = None,
+    method: str | None = None,
+    unit_id: str = "",
+    evidence_hash: str | None = None,
+    observed_at: str | None = None,
+    metadata: dict | None = None,
+) -> dict:
+    """Add or list auditable sources for a memory."""
+    if action == "add":
+        if item_id is None or not source_kind or not source_id or not method:
+            raise ValueError("item_id, source_kind, source_id, and method are required")
+        if get_item(conn, item_id) is None:
+            raise ValueError(f"item not found: {item_id}")
+        record = add_provenance(
+            conn, item_id, source_kind=source_kind, source_id=source_id,
+            method=method, unit_id=unit_id, evidence_hash=evidence_hash,
+            observed_at=observed_at, metadata=metadata,
+        )
+        insert_history(
+            conn, item_id, "provenance_added", field="provenance",
+            new_value=f"{source_kind}:{source_id}:{method}",
+            source="memory_provenance",
+        )
+        return {"action": "add", "provenance": record}
+    if action != "list":
+        raise ValueError("action must be add or list")
+    if item_id is not None:
+        if get_item(conn, item_id) is None:
+            raise ValueError(f"item not found: {item_id}")
+        return {"action": "list", "itemId": item_id, "provenance": get_provenance(conn, item_id)}
+    rows = conn.execute(
+        "SELECT id, item_id, source_kind, source_id, unit_id, method, "
+        "evidence_hash, observed_at, recorded_at FROM memory_provenance "
+        "ORDER BY recorded_at DESC LIMIT 500"
+    ).fetchall()
+    return {
+        "action": "list",
+        "provenance": [
+            {
+                "id": row[0], "itemId": row[1], "sourceKind": row[2],
+                "sourceId": row[3], "unitId": row[4], "method": row[5],
+                "evidenceHash": row[6], "observedAt": row[7], "recordedAt": row[8],
+            }
+            for row in rows
+        ],
+    }
+
+
+@atomic
+def memory_coverage(
+    conn: turso.Connection,
+    action: str = "status",
+    source_kind: str | None = None,
+    source_id: str | None = None,
+    units: list[dict] | None = None,
+    extractor_version: str = "",
+    unit_id: str | None = None,
+    fingerprint: str | None = None,
+    metadata: dict | None = None,
+) -> dict:
+    """Derive or update the extraction coverage ledger for one source."""
+    if action == "status":
+        if not source_kind or not source_id:
+            raise ValueError("source_kind and source_id are required")
+        return coverage_status(
+            conn, source_kind, source_id, units or [], extractor_version,
+        )
+    if action == "mark":
+        if not source_kind or not source_id or not unit_id or not fingerprint:
+            raise ValueError("source_kind, source_id, unit_id, and fingerprint are required")
+        return mark_coverage(
+            conn, source_kind, source_id, unit_id, fingerprint,
+            extractor_version, metadata,
+        )
+    if action == "reset":
+        if not source_kind or not source_id:
+            raise ValueError("source_kind and source_id are required")
+        deleted = reset_coverage(conn, source_kind, source_id)
+        return {"deleted": deleted, "sourceKind": source_kind, "sourceId": source_id}
+    if action == "list":
+        clauses = []
+        params: list = []
+        if source_kind:
+            clauses.append("source_kind = ?")
+            params.append(source_kind)
+        if source_id:
+            clauses.append("source_id = ?")
+            params.append(source_id)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        rows = conn.execute(
+            f"SELECT id, source_kind, source_id, unit_id, fingerprint, "
+            f"extractor_version, covered_at FROM memory_coverage {where} "
+            "ORDER BY covered_at DESC LIMIT 1000",
+            params,
+        ).fetchall()
+        return {
+            "action": "list",
+            "coverage": [
+                {
+                    "id": row[0], "sourceKind": row[1], "sourceId": row[2],
+                    "unitId": row[3], "fingerprint": row[4],
+                    "extractorVersion": row[5], "coveredAt": row[6],
+                }
+                for row in rows
+            ],
+        }
+    raise ValueError("action must be status, mark, reset, or list")
+
+
+@atomic
+def memory_identity(
+    conn: turso.Connection,
+    action: str = "check",
+    statement: str | None = None,
+    title: str | None = None,
+    aliases: list[str] | None = None,
+    evidence_paths: list[str] | None = None,
+    entity_ids: list[str] | None = None,
+    duplicate_id: str | None = None,
+    canonical_id: str | None = None,
+    dry_run: bool = True,
+    reason: str | None = None,
+    limit: int = 5,
+) -> dict:
+    """Find likely duplicate claims, or merge one duplicate into a canonical."""
+    if action == "check":
+        if not statement:
+            raise ValueError("statement is required for check")
+        return {
+            "action": "check",
+            "candidates": identity_candidates(
+                conn, statement, title=title, aliases=aliases,
+                evidence_paths=evidence_paths, entity_ids=entity_ids,
+                limit=limit,
+            ),
+        }
+    if action == "merge":
+        if not duplicate_id or not canonical_id:
+            raise ValueError("duplicate_id and canonical_id are required for merge")
+        return {
+            "action": "merge",
+            **merge_identity(
+                conn, duplicate_id, canonical_id,
+                dry_run=dry_run, reason=reason,
+            ),
+        }
+    raise ValueError("action must be check or merge")
+
+
+@atomic
+def memory_argument(
+    conn: turso.Connection,
+    action: str = "list",
+    conclusion_id: str | None = None,
+    premise_ids: list[str] | None = None,
+    kind: str = "entails",
+    source_episode: str | None = None,
+    valid_from: str | None = None,
+    valid_to: str | None = None,
+    metadata: dict | None = None,
+    argument_id: str | None = None,
+    apply: bool = True,
+    item_id: str | None = None,
+) -> dict:
+    """Create, list, delete, or simplify multi-premise arguments."""
+    if action == "create":
+        if not conclusion_id:
+            raise ValueError("conclusion_id is required")
+        return {
+            "action": "create",
+            **create_argument(
+                conn, conclusion_id, premise_ids or [], kind=kind,
+                source_episode=source_episode, valid_from=valid_from,
+                valid_to=valid_to, metadata=metadata,
+            ),
+        }
+    if action == "list":
+        return {
+            "action": "list",
+            "arguments": list_arguments(conn, item_id or conclusion_id),
+        }
+    if action == "delete":
+        if not argument_id:
+            raise ValueError("argument_id is required")
+        return {"action": "delete", **delete_argument(conn, argument_id)}
+    if action == "simplify":
+        return {"action": "simplify", **simplify_arguments(conn, apply=apply)}
+    raise ValueError("action must be create, list, delete, or simplify")
 
 
 def memory_history(conn: turso.Connection, id: str) -> list[dict]:
@@ -1203,7 +1651,7 @@ def memory_gc(
     }
 
 
-EXPORT_FORMAT_VERSION = 2
+EXPORT_FORMAT_VERSION = 3
 
 
 def memory_export(conn: turso.Connection) -> dict:
@@ -1227,6 +1675,41 @@ def memory_export(conn: turso.Connection) -> dict:
             "evidence_hash, commit_sha, ran_at FROM memory_checks"
         ).fetchall()
     ]
+    aliases = [
+        {
+            "id": row[0], "itemId": row[1], "alias": row[2],
+            "normalized": row[3], "source": row[4], "createdAt": row[5],
+        }
+        for row in conn.execute(
+            "SELECT id, item_id, alias, normalized, source, created_at "
+            "FROM memory_aliases ORDER BY created_at"
+        ).fetchall()
+    ]
+    provenance = [
+        {
+            "id": row[0], "itemId": row[1], "sourceKind": row[2],
+            "sourceId": row[3], "unitId": row[4], "method": row[5],
+            "evidenceHash": row[6], "observedAt": row[7],
+            "recordedAt": row[8],
+        }
+        for row in conn.execute(
+            "SELECT id, item_id, source_kind, source_id, unit_id, method, "
+            "evidence_hash, observed_at, recorded_at FROM memory_provenance "
+            "ORDER BY recorded_at"
+        ).fetchall()
+    ]
+    coverage = [
+        {
+            "id": row[0], "sourceKind": row[1], "sourceId": row[2],
+            "unitId": row[3], "fingerprint": row[4],
+            "extractorVersion": row[5], "coveredAt": row[6],
+        }
+        for row in conn.execute(
+            "SELECT id, source_kind, source_id, unit_id, fingerprint, "
+            "extractor_version, covered_at FROM memory_coverage "
+            "ORDER BY covered_at"
+        ).fetchall()
+    ]
     return {
         "format_version": EXPORT_FORMAT_VERSION,
         "schema_version": SCHEMA_VERSION,
@@ -1235,6 +1718,9 @@ def memory_export(conn: turso.Connection) -> dict:
         "conflicts": [c.model_dump(by_alias=True) for c in conflicts],
         "relations": relations,
         "checks": checks,
+        "aliases": aliases,
+        "provenance": provenance,
+        "coverage": coverage,
     }
 
 
@@ -1269,6 +1755,9 @@ def memory_import(
     relations_raw = data.get("relations", []) if format_version >= 1 else []
     conflicts_raw = data.get("conflicts", [])
     checks_raw = data.get("checks", []) if format_version >= 2 else []
+    aliases_raw = data.get("aliases", []) if format_version >= 3 else []
+    provenance_raw = data.get("provenance", []) if format_version >= 3 else []
+    coverage_raw = data.get("coverage", []) if format_version >= 3 else []
     errors: list[dict] = []
 
     # Validation phase: parse everything before any mutation.
@@ -1310,8 +1799,46 @@ def memory_import(
         else:
             valid_checks.append(raw)
 
+    valid_aliases: list[dict] = []
+    for i, raw in enumerate(aliases_raw):
+        if not isinstance(raw, dict) or not raw.get("itemId") or not raw.get("alias"):
+            errors.append(
+                {"section": "aliases", "index": i,
+                 "error": "itemId and alias are required"}
+            )
+        else:
+            valid_aliases.append(raw)
+
+    valid_provenance: list[dict] = []
+    for i, raw in enumerate(provenance_raw):
+        if not isinstance(raw, dict) or not all(
+            raw.get(key) for key in ("itemId", "sourceKind", "sourceId", "method")
+        ):
+            errors.append(
+                {"section": "provenance", "index": i,
+                 "error": "itemId, sourceKind, sourceId, and method are required"}
+            )
+        else:
+            valid_provenance.append(raw)
+
+    valid_coverage: list[dict] = []
+    for i, raw in enumerate(coverage_raw):
+        if not isinstance(raw, dict) or not all(
+            raw.get(key) for key in (
+                "sourceKind", "sourceId", "unitId", "fingerprint",
+                "extractorVersion",
+            )
+        ):
+            errors.append(
+                {"section": "coverage", "index": i, "error": "incomplete coverage row"}
+            )
+        else:
+            valid_coverage.append(raw)
+
     def _report(imported, skipped, r_imp, r_skip, c_imp, c_skip,
-                ch_imp=0, ch_skip=0, aborted=False):
+                ch_imp=0, ch_skip=0, a_imp=0, a_skip=0,
+                p_imp=0, p_skip=0, cov_imp=0, cov_skip=0,
+                aborted=False):
         return {
             "mode": mode,
             "dry_run": dry_run,
@@ -1324,6 +1851,12 @@ def memory_import(
             "conflicts_skipped": c_skip,
             "checks_imported": ch_imp,
             "checks_skipped": ch_skip,
+            "aliases_imported": a_imp,
+            "aliases_skipped": a_skip,
+            "provenance_imported": p_imp,
+            "provenance_skipped": p_skip,
+            "coverage_imported": cov_imp,
+            "coverage_skipped": cov_skip,
             "errors": errors,
         }
 
@@ -1335,7 +1868,8 @@ def memory_import(
             len(valid_items), len(items_raw) - len(valid_items),
             len(valid_relations), len(relations_raw) - len(valid_relations),
             len(valid_conflicts), len(conflicts_raw) - len(valid_conflicts),
-            0, len(checks_raw),
+            0, len(checks_raw), 0, len(aliases_raw), 0, len(provenance_raw),
+            0, len(coverage_raw),
         )
 
     if mode == "replace":
@@ -1343,6 +1877,9 @@ def memory_import(
         conn.execute("DELETE FROM conflicts")
         conn.execute("DELETE FROM memory_history")
         conn.execute("DELETE FROM memory_checks")
+        conn.execute("DELETE FROM memory_aliases")
+        conn.execute("DELETE FROM memory_provenance")
+        conn.execute("DELETE FROM memory_coverage")
         conn.execute("DELETE FROM memory_items")
 
     # Apply items
@@ -1417,11 +1954,68 @@ def memory_import(
             conflicts_skipped += 1
             errors.append({"section": "conflicts", "error": str(e)})
 
+    aliases_imported = 0
+    aliases_skipped = len(aliases_raw) - len(valid_aliases)
+    for raw in valid_aliases:
+        if raw["itemId"] not in known:
+            aliases_skipped += 1
+            continue
+        try:
+            add_alias(
+                conn, raw["itemId"], raw["alias"],
+                source=raw.get("source") or "import",
+            )
+            aliases_imported += 1
+        except Exception as e:
+            aliases_skipped += 1
+            errors.append({"section": "aliases", "error": str(e)})
+
+    provenance_imported = 0
+    provenance_skipped = len(provenance_raw) - len(valid_provenance)
+    for raw in valid_provenance:
+        if raw["itemId"] not in known:
+            provenance_skipped += 1
+            continue
+        try:
+            add_provenance(
+                conn, raw["itemId"],
+                source_kind=raw["sourceKind"],
+                source_id=raw["sourceId"],
+                method=raw["method"],
+                unit_id=raw.get("unitId") or "",
+                evidence_hash=raw.get("evidenceHash"),
+                observed_at=raw.get("observedAt"),
+            )
+            provenance_imported += 1
+        except Exception as e:
+            provenance_skipped += 1
+            errors.append({"section": "provenance", "error": str(e)})
+
+    coverage_imported = 0
+    coverage_skipped = len(coverage_raw) - len(valid_coverage)
+    for raw in valid_coverage:
+        try:
+            mark_coverage(
+                conn,
+                source_kind=raw["sourceKind"],
+                source_id=raw["sourceId"],
+                unit_id=raw["unitId"],
+                fingerprint=raw["fingerprint"],
+                extractor_version=raw["extractorVersion"],
+            )
+            coverage_imported += 1
+        except Exception as e:
+            coverage_skipped += 1
+            errors.append({"section": "coverage", "error": str(e)})
+
     return _report(
         items_imported, items_skipped,
         relations_imported, relations_skipped,
         conflicts_imported, conflicts_skipped,
         checks_imported, checks_skipped,
+        aliases_imported, aliases_skipped,
+        provenance_imported, provenance_skipped,
+        coverage_imported, coverage_skipped,
     )
 
 
@@ -1458,12 +2052,16 @@ def memory_search(
         if not include_file_state and _is_file_state_item(item):
             continue
         score = (
-            0.50 * candidate.fused
-            + 0.20 * candidate.lexical
-            + 0.15 * candidate.dense
-            + 0.10 * candidate.tag
-            + 0.05 * candidate.path
+            0.38 * candidate.fused
+            + 0.15 * candidate.lexical
+            + 0.12 * candidate.dense
+            + 0.08 * candidate.tag
+            + 0.08 * candidate.path
+            + 0.08 * candidate.alias
+            + 0.08 * candidate.entity
+            + 0.03 * candidate.argument
         )
+        score *= candidate.decay
         ranked.append((score, candidate))
     ranked.sort(key=lambda pair: pair[0], reverse=True)
 
@@ -1492,104 +2090,8 @@ def memory_search(
     return results
 
 
-def _is_file_state_item(item) -> bool:
-    metadata = item.metadata or {}
-    if metadata.get("fileKind") == "file_tldr":
-        return True
-    return (
-        item.type.value == "implementation"
-        and item.title.startswith("File:")
-        and item.statement.startswith(("Read ", "Patched ", "Changed "))
-    )
-
-
-_EXCLUDED_ROLLUP_PARTS = {
-    ".git", ".pr-worktrees", "worktrees", "node_modules", ".venv", "venv",
-    "dist", "build", "target", ".next", "__pycache__", ".pytest_cache",
-    ".mypy_cache", ".ruff_cache", "coverage", ".benchmarks",
-}
-
-
-def _is_temp_path(path: str) -> bool:
-    parts = Path(str(path)).parts
-    return any(part in _EXCLUDED_ROLLUP_PARTS for part in parts)
-
-
-def _under_prefix(path: str, prefix: str) -> bool:
-    prefix = str(prefix or "").strip("/")
-    if prefix in ("", "."):
-        return True
-    return path == prefix or path.startswith(prefix + "/")
-
-
-def _memory_class(
-    type_value: str,
-    metadata: dict | None = None,
-    *,
-    file_state: bool = False,
-) -> str:
-    """One of operational, episodic, procedural, core, semantic."""
-    if file_state:
-        return "operational"
-    metadata = metadata or {}
-    explicit = str(metadata.get("memoryClass") or "").strip().lower()
-    if explicit in {"operational", "episodic", "procedural", "core", "semantic"}:
-        return explicit
-    kind = str(metadata.get("kind") or "").lower()
-    if metadata.get("fileKind") == "file_tldr" or kind == "file_tldr":
-        return "operational"
-    if kind == "session_summary":
-        return "episodic"
-    if kind == "workflow":
-        return "procedural"
-    if kind in ("core_profile", "profile"):
-        return "core"
-    return "semantic"
-
-
-def _provenance_tier(item: MemoryItem) -> str:
-    """One of operational, derived, curated, verified."""
-    metadata = item.metadata or {}
-    if _is_file_state_item(item):
-        return "operational"
-    if item.verified_at:
-        return "verified"
-    explicit = str(metadata.get("provenanceTier") or "").strip().lower()
-    if explicit in {"operational", "derived", "curated", "verified"}:
-        return explicit
-    if metadata.get("generated") is True or metadata.get("kind") in (
-        "module_summary", "project_summary", "session_summary",
-    ):
-        return "derived"
-    return "curated"
-
-
 def _entity_candidates(metadata: dict | None) -> list[tuple[str, str]]:
-    metadata = metadata or {}
-    found: list[tuple[str, str]] = []
-    path = metadata.get("path")
-    if path:
-        found.append(("file", str(path)))
-    subject = metadata.get("subject")
-    if subject and metadata.get("fileKind") != "file_tldr":
-        found.append(("symbol", str(subject)))
-    for symbol in metadata.get("symbols") or []:
-        name = symbol.get("name") if isinstance(symbol, dict) else None
-        if name:
-            found.append(("symbol", str(name)))
-    component = metadata.get("component")
-    if component:
-        found.append(("component", str(component)))
-    for tag in metadata.get("tags") or []:
-        text = str(tag)
-        for prefix, kind in (
-            ("path:", "file"), ("symbol:", "symbol"), ("rule:", "rule"),
-            ("pr:", "pull_request"), ("package:", "package"),
-            ("architecture:", "component"),
-        ):
-            if text.startswith(prefix) and text[len(prefix):].strip():
-                found.append((kind, text[len(prefix):].strip()))
-    return list(dict.fromkeys(found))
+    return _taxonomy_entity_candidates(metadata)
 
 
 def _link_item_entities(
@@ -1601,6 +2103,39 @@ def _link_item_entities(
         link_entity(conn, item_id, entity_id)
         linked.append(entity_id)
     return linked
+
+
+def _add_provenance_records(
+    conn: turso.Connection,
+    item_id: str,
+    records: list[dict] | None,
+) -> list[dict]:
+    """Validate and attach explicit provenance records to one memory."""
+    added: list[dict] = []
+    for raw in (records or [])[:50]:
+        if not isinstance(raw, dict):
+            continue
+        source_kind = str(raw.get("source_kind") or raw.get("sourceKind") or "").strip()
+        source_id = str(raw.get("source_id") or raw.get("sourceId") or "").strip()
+        method = str(raw.get("method") or "").strip()
+        if not source_kind or not source_id or not method:
+            continue
+        added.append(add_provenance(
+            conn,
+            item_id,
+            source_kind=source_kind,
+            source_id=source_id,
+            method=method,
+            unit_id=str(raw.get("unit_id") or raw.get("unitId") or ""),
+            evidence_hash=(
+                str(raw["evidence_hash"]) if raw.get("evidence_hash") else None
+            ),
+            observed_at=(
+                str(raw["observed_at"]) if raw.get("observed_at") else None
+            ),
+            metadata=raw.get("metadata") if isinstance(raw.get("metadata"), dict) else None,
+        ))
+    return added
 
 
 _NEGATIONS = {"not", "never", "no", "cannot", "can't", "without", "deprecated"}
@@ -2512,12 +3047,96 @@ def memory_maintenance(conn: turso.Connection, apply: bool = False) -> dict:
     return {
         "entities": memory_backfill_entities(conn),
         "dedupe": memory_dedupe_entities(conn),
+        "entityCleanup": memory_entity_cleanup(conn),
+        "fileStateDedupe": memory_dedupe_file_state(conn, apply=apply),
+        "provenance": memory_backfill_provenance(conn),
         "evidence": memory_evidence_refresh(conn, dry_run=not apply),
         "revalidate": memory_revalidate(conn, dry_run=not apply),
         "rollup": memory_rollup(conn, apply=apply),
+        "arguments": simplify_arguments(conn, apply=apply),
         "decay": memory_decay(conn, dry_run=not apply),
         "consolidate": memory_consolidate(conn, apply=apply),
     }
+
+
+@atomic
+def memory_dedupe_file_state(conn: turso.Connection, apply: bool = True) -> dict:
+    """Keep one current-state record per file path."""
+    groups: dict[str, list] = {}
+    root = project_root(conn)
+    for item in get_all_items(conn):
+        if not _is_file_state_item(item):
+            continue
+        path = str((item.metadata or {}).get("path") or "").strip()
+        if path and root is not None and Path(path).is_absolute():
+            try:
+                path = Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+            except ValueError:
+                pass
+        if not path:
+            continue
+        groups.setdefault(path, []).append(item)
+    removed: list[str] = []
+    for path, members in groups.items():
+        if len(members) < 2:
+            continue
+        canonical = max(
+            members,
+            key=lambda item: (
+                1 if find_locator_item_by_path(conn, path) == item.id else 0,
+                item.updated_at,
+            ),
+        )
+        for item in members:
+            if item.id == canonical.id:
+                continue
+            removed.append(item.id)
+            if apply:
+                soft_delete(conn, item.id)
+                insert_history(
+                    conn, item.id, "file_state_duplicate",
+                    reason=f"duplicate of {canonical.id}",
+                    source="memory_dedupe_file_state",
+                )
+    return {"groups": sum(1 for m in groups.values() if len(m) > 1), "removed": len(removed), "ids": removed}
+
+
+@atomic
+def memory_backfill_provenance(conn: turso.Connection) -> dict:
+    """Seed provenance and aliases from existing metadata/evidence."""
+    records = 0
+    aliases = 0
+    for item in get_all_items(conn):
+        if not get_provenance(conn, item.id):
+            metadata = item.metadata or {}
+            session_id = str(
+                metadata.get("sessionId") or metadata.get("session") or ""
+            ).strip()
+            path = str(metadata.get("path") or "").strip()
+            if session_id:
+                add_provenance(
+                    conn, item.id, "session", session_id,
+                    method="summary", unit_id="",
+                )
+                records += 1
+            elif path and not _is_temp_path(path):
+                add_provenance(
+                    conn, item.id, "file", path, method="read",
+                )
+                records += 1
+            elif item.evidence:
+                first = item.evidence[0]
+                add_provenance(
+                    conn, item.id, "file", first.path, method="read",
+                    evidence_hash=first.content_hash,
+                )
+                records += 1
+        for alias in (item.metadata or {}).get("aliases") or []:
+            if isinstance(alias, str) and add_alias(
+                conn, item.id, alias, source="backfill",
+            ):
+                aliases += 1
+    return {"records": records, "aliases": aliases}
 
 
 @atomic
@@ -2557,6 +3176,45 @@ def memory_dedupe_entities(conn: turso.Connection) -> dict:
         conn.execute("DELETE FROM memory_entities WHERE id = ?", (symbol_id,))
         merged += 1
     return {"merged": merged, "remaining": len(get_all_entities(conn))}
+
+
+@atomic
+def memory_entity_cleanup(conn: turso.Connection) -> dict:
+    """Remove temp-path, heading-like, rollup, and unlinked entities."""
+    rows = conn.execute(
+        "SELECT id, kind, name, canonical FROM memory_entities"
+    ).fetchall()
+    removed: list[str] = []
+    for entity_id, kind, name, canonical in rows:
+        text = str(canonical or "")
+        generic = (
+            (kind == "file" and _is_temp_path(text))
+            or (kind == "component" and text.startswith("rollup:"))
+            or (
+                kind == "symbol"
+                and (
+                    " " in text
+                    or len(text) > 60
+                    or text.startswith((".", "#", "`", "1.", "2.", "3."))
+                    or text.count(".") > 2
+                )
+            )
+        )
+        linked = conn.execute(
+            "SELECT 1 FROM memory_entity_links WHERE entity_id = ? LIMIT 1",
+            (entity_id,),
+        ).fetchone()
+        if generic or linked is None:
+            conn.execute(
+                "DELETE FROM memory_entity_links WHERE entity_id = ?", (entity_id,)
+            )
+            conn.execute("DELETE FROM memory_entities WHERE id = ?", (entity_id,))
+            removed.append(str(name))
+    return {
+        "removed": len(removed),
+        "sample": removed[:20],
+        "remaining": len(get_all_entities(conn)),
+    }
 
 
 def _clean_summary(text: str) -> str:

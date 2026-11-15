@@ -14,6 +14,7 @@ import subprocess
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -57,7 +58,8 @@ CREATE TABLE IF NOT EXISTS memory_items (
     asserted_by TEXT,
     applicability TEXT,
     valid_from TEXT,
-    valid_to TEXT
+    valid_to TEXT,
+    event_time TEXT
 );
 """
 
@@ -127,6 +129,88 @@ CREATE TABLE IF NOT EXISTS memory_entity_links (
     PRIMARY KEY (item_id, entity_id, relation)
 );
 CREATE INDEX IF NOT EXISTS memory_entity_links_entity ON memory_entity_links (entity_id);
+"""
+
+CREATE_ALIASES = """
+CREATE TABLE IF NOT EXISTS memory_aliases (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL,
+    alias TEXT NOT NULL,
+    normalized TEXT NOT NULL,
+    source TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (item_id, normalized)
+);
+CREATE INDEX IF NOT EXISTS memory_aliases_normalized ON memory_aliases (normalized);
+CREATE INDEX IF NOT EXISTS memory_aliases_item ON memory_aliases (item_id);
+"""
+
+CREATE_COVERAGE = """
+CREATE TABLE IF NOT EXISTS memory_coverage (
+    id TEXT PRIMARY KEY,
+    source_kind TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    unit_id TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    extractor_version TEXT NOT NULL,
+    covered_at TEXT NOT NULL,
+    metadata TEXT,
+    UNIQUE (source_kind, source_id, unit_id, fingerprint, extractor_version)
+);
+CREATE INDEX IF NOT EXISTS memory_coverage_lookup
+    ON memory_coverage (source_kind, source_id);
+CREATE INDEX IF NOT EXISTS memory_coverage_fingerprint
+    ON memory_coverage (fingerprint);
+"""
+
+CREATE_PROVENANCE = """
+CREATE TABLE IF NOT EXISTS memory_provenance (
+    id TEXT PRIMARY KEY,
+    item_id TEXT NOT NULL,
+    source_kind TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    unit_id TEXT NOT NULL DEFAULT '',
+    method TEXT NOT NULL,
+    evidence_hash TEXT,
+    observed_at TEXT,
+    recorded_at TEXT NOT NULL,
+    metadata TEXT,
+    UNIQUE (item_id, source_kind, source_id, unit_id, method)
+);
+CREATE INDEX IF NOT EXISTS memory_provenance_item
+    ON memory_provenance (item_id);
+CREATE INDEX IF NOT EXISTS memory_provenance_source
+    ON memory_provenance (source_kind, source_id);
+"""
+
+CREATE_ARGUMENTS = """
+CREATE TABLE IF NOT EXISTS memory_arguments (
+    id TEXT PRIMARY KEY,
+    conclusion_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    source_episode TEXT,
+    recorded_at TEXT NOT NULL,
+    valid_from TEXT,
+    valid_to TEXT,
+    metadata TEXT
+);
+CREATE INDEX IF NOT EXISTS memory_arguments_conclusion
+    ON memory_arguments (conclusion_id);
+CREATE TABLE IF NOT EXISTS memory_argument_premises (
+    argument_id TEXT NOT NULL,
+    premise_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (argument_id, premise_id)
+);
+CREATE INDEX IF NOT EXISTS memory_argument_premises_premise
+    ON memory_argument_premises (premise_id);
+CREATE TABLE IF NOT EXISTS memory_argument_history (
+    id TEXT PRIMARY KEY,
+    argument_id TEXT NOT NULL,
+    event TEXT NOT NULL,
+    reason TEXT,
+    created_at TEXT NOT NULL
+);
 """
 
 # Locators: indexed retrieval of implementation memories by (path, subject) so
@@ -417,6 +501,10 @@ def _init_db_once(conn: turso.Connection) -> None:
     conn.executescript(CREATE_RELATIONS)
     conn.executescript(CREATE_RELATIONS_INDEXES)
     conn.executescript(CREATE_ENTITIES)
+    conn.executescript(CREATE_ALIASES)
+    conn.executescript(CREATE_COVERAGE)
+    conn.executescript(CREATE_PROVENANCE)
+    conn.executescript(CREATE_ARGUMENTS)
     conn.executescript(CREATE_LOCATORS)
     conn.executescript(CREATE_LOCATORS_INDEXES)
     conn.executescript(CREATE_META)
@@ -771,6 +859,19 @@ def _migrate_memory_os(conn: turso.Connection) -> None:
     )
 
 
+def _migrate_provenance_v13(conn: turso.Connection) -> None:
+    """v13: event time, aliases, coverage, and source provenance."""
+    _add_columns(conn, "memory_items", [("event_time", "event_time TEXT")])
+    conn.executescript(CREATE_ALIASES)
+    conn.executescript(CREATE_COVERAGE)
+    conn.executescript(CREATE_PROVENANCE)
+
+
+def _migrate_arguments_v14(conn: turso.Connection) -> None:
+    """v14: multi-premise argument chains."""
+    conn.executescript(CREATE_ARGUMENTS)
+
+
 MIGRATIONS = [
     (2, _migrate_conflicts),
     (3, _migrate_v3),
@@ -783,6 +884,8 @@ MIGRATIONS = [
     (10, _migrate_checks_and_chain),
     (11, _migrate_retrieval_v2),
     (12, _migrate_memory_os),
+    (13, _migrate_provenance_v13),
+    (14, _migrate_arguments_v14),
 ]
 
 
@@ -855,6 +958,35 @@ def _verify_migration(conn: turso.Connection, target: int) -> None:
             missing.add("memory_entities")
         if not _has_table(conn, "memory_entity_links"):
             missing.add("memory_entity_links")
+    elif target == 13:
+        missing = {"event_time"} - _columns(conn, "memory_items")
+        for table in ("memory_aliases", "memory_coverage", "memory_provenance"):
+            if not _has_table(conn, table):
+                missing.add(table)
+        for index in (
+            "memory_aliases_normalized",
+            "memory_aliases_item",
+            "memory_coverage_lookup",
+            "memory_coverage_fingerprint",
+            "memory_provenance_item",
+            "memory_provenance_source",
+        ):
+            if not _has_index(conn, index):
+                missing.add(index)
+    elif target == 14:
+        missing = set()
+        for table in (
+            "memory_arguments", "memory_argument_premises",
+            "memory_argument_history",
+        ):
+            if not _has_table(conn, table):
+                missing.add(table)
+        for index in (
+            "memory_arguments_conclusion",
+            "memory_argument_premises_premise",
+        ):
+            if not _has_index(conn, index):
+                missing.add(index)
     else:
         missing = set()
     if missing:
@@ -898,7 +1030,7 @@ COLUMNS = [
     "confidence", "importance", "evidence", "related_memory_ids",
     "created_at", "updated_at", "verified_at", "metadata",
     "schema_version", "verified_commit", "scope", "asserted_by", "applicability",
-    "valid_from", "valid_to",
+    "valid_from", "valid_to", "event_time",
 ]
 COL_IDX = {name: i for i, name in enumerate(COLUMNS)}
 # Explicit column list for SELECTs. NEVER use SELECT * on memory_items:
@@ -931,6 +1063,7 @@ def _row_to_item(row: tuple) -> MemoryItem:
         applicability=row[r["applicability"]],
         valid_from=row[r["valid_from"]],
         valid_to=row[r["valid_to"]],
+        event_time=row[r["event_time"]],
         metadata=json.loads(row[r["metadata"]]) if row[r["metadata"]] else None,
     )
 
@@ -941,8 +1074,8 @@ def insert_item(conn: turso.Connection, item: MemoryItem) -> None:
            (id, type, title, statement, statement_normalized, details, tags, status,
             confidence, importance, scope, evidence, related_memory_ids, created_at,
             updated_at, verified_at, verified_commit, metadata, schema_version,
-            asserted_by, applicability, valid_from, valid_to)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            asserted_by, applicability, valid_from, valid_to, event_time)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             item.id,
             item.type.value,
@@ -967,6 +1100,7 @@ def insert_item(conn: turso.Connection, item: MemoryItem) -> None:
             item.applicability,
             item.valid_from,
             item.valid_to,
+            item.event_time,
         ),
     )
 
@@ -1089,6 +1223,44 @@ def verify_history(conn: turso.Connection) -> dict:
         "state_mismatches": mismatches,
         "reason": reason,
     }
+
+
+def rechain_history(conn: turso.Connection) -> dict:
+    """Rebuild the history hash chain after an additive schema migration.
+
+    The state digest covers the item columns, so adding a column changes the
+    digest definition. This keeps every historical event and refreshes the
+    latest state hash for each item, then rebuilds the chain links. It is an
+    explicit repair, never an automatic migration.
+    """
+    columns = (
+        "rowid, item_id, event, field, old_value, new_value, reason, actor, "
+        "session, source, commit_sha, request_id, timestamp, state_hash, "
+        "prev_hash, hash"
+    )
+    rows = conn.execute(
+        f"SELECT {columns} FROM memory_history ORDER BY rowid"
+    ).fetchall()
+    latest: dict[str, int] = {}
+    for row in rows:
+        if row[13]:
+            latest[row[1]] = row[0]
+    prev = ""
+    updated = 0
+    for row in rows:
+        entry = {name: row[i + 1] for i, name in enumerate(_HISTORY_FIELDS)}
+        if latest.get(row[1]) == row[0]:
+            entry["state_hash"] = _item_digest(conn, row[1]) or None
+        digest = _history_digest(entry, prev)
+        conn.execute(
+            "UPDATE memory_history SET state_hash = ?, prev_hash = ?, hash = ? "
+            "WHERE rowid = ?",
+            (entry.get("state_hash"), prev, digest, row[0]),
+        )
+        prev = digest
+        updated += 1
+    conn.commit()
+    return {"rows": updated, "items": len(latest)}
 
 
 def get_meta(conn: turso.Connection, key: str) -> str | None:
@@ -1824,6 +1996,232 @@ def get_all_entities(conn: turso.Connection) -> list[dict]:
         "SELECT id, kind, name FROM memory_entities ORDER BY kind, name"
     ).fetchall()
     return [{"id": row[0], "kind": row[1], "name": row[2]} for row in rows]
+
+
+def add_alias(
+    conn: turso.Connection,
+    item_id: str,
+    alias: str,
+    source: str | None = None,
+) -> dict | None:
+    """Add one alias to an item; idempotent on normalized text."""
+    text = (alias or "").strip()
+    normalized = _normalize_statement(text)
+    if not text or not normalized:
+        return None
+    existing = conn.execute(
+        "SELECT id, item_id, alias, normalized, source, created_at "
+        "FROM memory_aliases WHERE item_id = ? AND normalized = ?",
+        (item_id, normalized),
+    ).fetchone()
+    if existing is not None:
+        return {
+            "id": existing[0], "itemId": existing[1], "alias": existing[2],
+            "normalized": existing[3], "source": existing[4],
+            "createdAt": existing[5],
+        }
+    alias_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT INTO memory_aliases "
+        "(id, item_id, alias, normalized, source, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (alias_id, item_id, text, normalized, source, now),
+    )
+    return {
+        "id": alias_id, "itemId": item_id, "alias": text,
+        "normalized": normalized, "source": source, "createdAt": now,
+    }
+
+
+def get_aliases(conn: turso.Connection, item_id: str) -> list[dict]:
+    rows = conn.execute(
+        "SELECT id, item_id, alias, normalized, source, created_at "
+        "FROM memory_aliases WHERE item_id = ? ORDER BY created_at",
+        (item_id,),
+    ).fetchall()
+    return [
+        {
+            "id": row[0], "itemId": row[1], "alias": row[2],
+            "normalized": row[3], "source": row[4], "createdAt": row[5],
+        }
+        for row in rows
+    ]
+
+
+def get_aliases_for_items(
+    conn: turso.Connection, item_ids: list[str]
+) -> dict[str, list[str]]:
+    if not item_ids:
+        return {}
+    placeholders = ",".join("?" for _ in item_ids)
+    rows = conn.execute(
+        f"SELECT item_id, alias FROM memory_aliases "
+        f"WHERE item_id IN ({placeholders}) ORDER BY created_at",
+        item_ids,
+    ).fetchall()
+    out: dict[str, list[str]] = {}
+    for item_id, alias in rows:
+        out.setdefault(item_id, []).append(alias)
+    return out
+
+
+def add_provenance(
+    conn: turso.Connection,
+    item_id: str,
+    source_kind: str,
+    source_id: str,
+    method: str,
+    unit_id: str = "",
+    evidence_hash: str | None = None,
+    observed_at: str | None = None,
+    metadata: dict | None = None,
+) -> dict:
+    """Record one auditable source for a memory; idempotent on its tuple."""
+    now = datetime.now(timezone.utc).isoformat()
+    existing = conn.execute(
+        "SELECT id, item_id, source_kind, source_id, unit_id, method, "
+        "evidence_hash, observed_at, recorded_at "
+        "FROM memory_provenance WHERE item_id = ? AND source_kind = ? "
+        "AND source_id = ? AND unit_id = ? AND method = ?",
+        (item_id, source_kind, source_id, unit_id or "", method),
+    ).fetchone()
+    if existing is not None:
+        return {
+            "id": existing[0], "itemId": existing[1],
+            "sourceKind": existing[2], "sourceId": existing[3],
+            "unitId": existing[4], "method": existing[5],
+            "evidenceHash": existing[6], "observedAt": existing[7],
+            "recordedAt": existing[8],
+        }
+    provenance_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO memory_provenance "
+        "(id, item_id, source_kind, source_id, unit_id, method, "
+        "evidence_hash, observed_at, recorded_at, metadata) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            provenance_id, item_id, source_kind, source_id, unit_id or "",
+            method, evidence_hash, observed_at, now,
+            json.dumps(metadata) if metadata else None,
+        ),
+    )
+    return {
+        "id": provenance_id, "itemId": item_id,
+        "sourceKind": source_kind, "sourceId": source_id,
+        "unitId": unit_id or "", "method": method,
+        "evidenceHash": evidence_hash, "observedAt": observed_at,
+        "recordedAt": now,
+    }
+
+
+def get_provenance(conn: turso.Connection, item_id: str) -> list[dict]:
+    rows = conn.execute(
+        "SELECT id, item_id, source_kind, source_id, unit_id, method, "
+        "evidence_hash, observed_at, recorded_at, metadata "
+        "FROM memory_provenance WHERE item_id = ? ORDER BY recorded_at",
+        (item_id,),
+    ).fetchall()
+    return [
+        {
+            "id": row[0], "itemId": row[1], "sourceKind": row[2],
+            "sourceId": row[3], "unitId": row[4], "method": row[5],
+            "evidenceHash": row[6], "observedAt": row[7],
+            "recordedAt": row[8],
+            "metadata": json.loads(row[9]) if row[9] else None,
+        }
+        for row in rows
+    ]
+
+
+def mark_coverage(
+    conn: turso.Connection,
+    source_kind: str,
+    source_id: str,
+    unit_id: str,
+    fingerprint: str,
+    extractor_version: str,
+    metadata: dict | None = None,
+) -> dict:
+    """Record that one source unit was extracted at this fingerprint."""
+    existing = conn.execute(
+        "SELECT id, covered_at FROM memory_coverage "
+        "WHERE source_kind = ? AND source_id = ? AND unit_id = ? "
+        "AND fingerprint = ? AND extractor_version = ?",
+        (source_kind, source_id, unit_id, fingerprint, extractor_version),
+    ).fetchone()
+    if existing is not None:
+        return {
+            "id": existing[0], "covered": True, "coveredAt": existing[1],
+        }
+    coverage_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute(
+        "INSERT INTO memory_coverage "
+        "(id, source_kind, source_id, unit_id, fingerprint, "
+        "extractor_version, covered_at, metadata) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            coverage_id, source_kind, source_id, unit_id, fingerprint,
+            extractor_version, now,
+            json.dumps(metadata) if metadata else None,
+        ),
+    )
+    return {"id": coverage_id, "covered": True, "coveredAt": now}
+
+
+def coverage_status(
+    conn: turso.Connection,
+    source_kind: str,
+    source_id: str,
+    units: list[dict],
+    extractor_version: str,
+) -> dict:
+    """Derive covered, changed, and uncovered units from the coverage ledger."""
+    rows = conn.execute(
+        "SELECT unit_id, fingerprint FROM memory_coverage "
+        "WHERE source_kind = ? AND source_id = ? AND extractor_version = ?",
+        (source_kind, source_id, extractor_version),
+    ).fetchall()
+    known = {(row[0], row[1]) for row in rows}
+    by_unit: dict[str, set[str]] = {}
+    for unit_id, fingerprint in known:
+        by_unit.setdefault(unit_id, set()).add(fingerprint)
+    covered: list[str] = []
+    changed: list[str] = []
+    uncovered: list[str] = []
+    for unit in units:
+        unit_id = str(unit.get("unit_id") or unit.get("unitId") or "")
+        fingerprint = str(unit.get("fingerprint") or "")
+        if not unit_id or not fingerprint:
+            continue
+        if (unit_id, fingerprint) in known:
+            covered.append(unit_id)
+        elif unit_id in by_unit:
+            changed.append(unit_id)
+        else:
+            uncovered.append(unit_id)
+    return {
+        "sourceKind": source_kind,
+        "sourceId": source_id,
+        "extractorVersion": extractor_version,
+        "covered": covered,
+        "changed": changed,
+        "uncovered": uncovered,
+        "coveredCount": len(covered),
+        "changedCount": len(changed),
+        "uncoveredCount": len(uncovered),
+    }
+
+
+def reset_coverage(
+    conn: turso.Connection, source_kind: str, source_id: str
+) -> int:
+    cursor = conn.execute(
+        "DELETE FROM memory_coverage WHERE source_kind = ? AND source_id = ?",
+        (source_kind, source_id),
+    )
+    return int(getattr(cursor, "rowcount", 0) or 0)
 
 
 def get_history(conn: turso.Connection, item_id: str) -> list[dict]:

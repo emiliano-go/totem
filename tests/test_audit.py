@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from totem_mcp.db import rechain_history
 from totem_mcp.tools import memory_audit, memory_create, memory_update
 
 
@@ -54,3 +55,15 @@ def test_out_of_band_item_update_is_detected(fresh_db):
     verdict = memory_audit(fresh_db)
     assert verdict["ok"] is False
     assert item_id in verdict["state_mismatches"]
+
+
+def test_rechain_repairs_schema_evolution_state_digest(fresh_db):
+    item_id = _item(fresh_db)
+    fresh_db.execute(
+        "UPDATE memory_history SET state_hash = 'stale' WHERE item_id = ?",
+        (item_id,),
+    )
+    assert memory_audit(fresh_db)["ok"] is False
+    report = rechain_history(fresh_db)
+    assert report["rows"] >= 1
+    assert memory_audit(fresh_db)["ok"] is True

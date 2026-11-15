@@ -1,0 +1,730 @@
+{
+  "n": 50,
+  "k": 5,
+  "recall_at_5": 0.6066,
+  "mrr": 0.582,
+  "ndcg_at_5": 0.5979,
+  "hit_at_1": 0.56,
+  "hit_at_10": 0.62,
+  "map": 0.59,
+  "abstention_accuracy": 0.5455,
+  "abstention_cases": 11,
+  "p95_ms": 84.92,
+  "mean_ms": 84.95,
+  "cases": [
+    {
+      "name": "coverage-ledger-decision",
+      "recall": 1.0,
+      "rr": 0.5,
+      "ndcg": 0.6309297535714575,
+      "kind": "single",
+      "latency_ms": 868.7,
+      "selected": [
+        "09953fa7-f923-40ff-b677-b6044a74f18b",
+        "3092c93e-8fbc-4e3b-8485-4b91d7d5e961",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "13a53323-b937-47e7-b869-8f5d541bd37b",
+        "983c7237-ba35-4e71-86ab-25bb598f9311"
+      ]
+    },
+    {
+      "name": "benign-false-positive-definition",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 60.98,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "09953fa7-f923-40ff-b677-b6044a74f18b",
+        "532d2a1b-1acf-42b3-90fc-e8e8f048df7a"
+      ]
+    },
+    {
+      "name": "malicious-false-positive-definition",
+      "recall": 1.0,
+      "rr": 0.5,
+      "ndcg": 0.6309297535714575,
+      "kind": "single",
+      "latency_ms": 71.23,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "09953fa7-f923-40ff-b677-b6044a74f18b",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45"
+      ]
+    },
+    {
+      "name": "true-positive-evidence-bar",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 66.2,
+      "selected": [
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45"
+      ]
+    },
+    {
+      "name": "worker-module",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 68.1,
+      "selected": [
+        "9667facd-a479-4eb8-809c-56c16605d9b0",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115"
+      ]
+    },
+    {
+      "name": "analysis-pipeline-module",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 69.74,
+      "selected": [
+        "13a53323-b937-47e7-b869-8f5d541bd37b",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "benign-corpus-baseline",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 61.37,
+      "selected": [
+        "09953fa7-f923-40ff-b677-b6044a74f18b",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "3092c93e-8fbc-4e3b-8485-4b91d7d5e961",
+        "9667facd-a479-4eb8-809c-56c16605d9b0"
+      ]
+    },
+    {
+      "name": "libgit2-gotcha",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 61.53,
+      "selected": [
+        "a40f2c6c-d96a-4b78-8a90-9222e2d0a716",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a"
+      ]
+    },
+    {
+      "name": "mfp-fix-pr",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 72.83,
+      "selected": [
+        "532d2a1b-1acf-42b3-90fc-e8e8f048df7a",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45"
+      ]
+    },
+    {
+      "name": "codeql-alerts",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 60.69,
+      "selected": [
+        "b03ba99d-0dcf-4a0b-b3d0-5b563a640913",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "docs-information-architecture",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 81.16,
+      "selected": [
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "13a53323-b937-47e7-b869-8f5d541bd37b",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a"
+      ]
+    },
+    {
+      "name": "unrelated-abstention",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "abstention",
+      "latency_ms": 41.68,
+      "selected": []
+    },
+    {
+      "name": "ssh-git-fetch",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 80.84,
+      "selected": [
+        "7cb6a70a-09ec-4f53-8b11-62cfa723c39e",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "risk-band-source",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 65.38,
+      "selected": [
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "13a53323-b937-47e7-b869-8f5d541bd37b",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115"
+      ]
+    },
+    {
+      "name": "core-pipeline",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 70.37,
+      "selected": [
+        "13a53323-b937-47e7-b869-8f5d541bd37b",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6"
+      ]
+    },
+    {
+      "name": "dependency-summary",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 66.32,
+      "selected": [
+        "9667facd-a479-4eb8-809c-56c16605d9b0",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "uplot-build",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 61.56,
+      "selected": [
+        "02f0d9c1-2c56-44ac-a695-26ac17842086",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "9667facd-a479-4eb8-809c-56c16605d9b0",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a"
+      ]
+    },
+    {
+      "name": "recurring-rule-misreads",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 73.89,
+      "selected": [
+        "1da710f0-c5c6-4412-b297-0a4327ac16d7",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45"
+      ]
+    },
+    {
+      "name": "aur-triage-24h",
+      "recall": 1.0,
+      "rr": 0.5,
+      "ndcg": 0.6309297535714575,
+      "kind": "single",
+      "latency_ms": 74.37,
+      "selected": [
+        "1da710f0-c5c6-4412-b297-0a4327ac16d7",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a"
+      ]
+    },
+    {
+      "name": "mfp-pr-179",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 63.25,
+      "selected": [
+        "532d2a1b-1acf-42b3-90fc-e8e8f048df7a",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45"
+      ]
+    },
+    {
+      "name": "libgit2-gate",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 79.27,
+      "selected": [
+        "a40f2c6c-d96a-4b78-8a90-9222e2d0a716",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115"
+      ]
+    },
+    {
+      "name": "critical-path-key",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 72.21,
+      "selected": [
+        "93df1a6f-0317-495f-ab03-00a7f237f9f2",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a"
+      ]
+    },
+    {
+      "name": "gh-uv-sandbox",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 64.01,
+      "selected": [
+        "70d6fa4d-7291-481b-b65c-b46f0867e07d",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "codeql-pr-181",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 68.5,
+      "selected": [
+        "b03ba99d-0dcf-4a0b-b3d0-5b563a640913",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "532d2a1b-1acf-42b3-90fc-e8e8f048df7a",
+        "1da710f0-c5c6-4412-b297-0a4327ac16d7",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45"
+      ]
+    },
+    {
+      "name": "coverage-pr-182",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 64.8,
+      "selected": [
+        "3092c93e-8fbc-4e3b-8485-4b91d7d5e961",
+        "09953fa7-f923-40ff-b677-b6044a74f18b",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "1da710f0-c5c6-4412-b297-0a4327ac16d7"
+      ]
+    },
+    {
+      "name": "state-lifecycles-docs",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 83.28,
+      "selected": [
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "docs-ia-six-sections",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 70.61,
+      "selected": [
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "module-feed-test",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 90.56,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9"
+      ]
+    },
+    {
+      "name": "module-feed-worker",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 80.72,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9"
+      ]
+    },
+    {
+      "name": "module-docker",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 79.92,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9"
+      ]
+    },
+    {
+      "name": "module-docs-reference",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 82.55,
+      "selected": [
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "module-scripts",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 79.19,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6"
+      ]
+    },
+    {
+      "name": "module-calibration",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 79.77,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6"
+      ]
+    },
+    {
+      "name": "module-src",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 79.48,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9"
+      ]
+    },
+    {
+      "name": "module-pipeline",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 80.61,
+      "selected": [
+        "13a53323-b937-47e7-b869-8f5d541bd37b",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6"
+      ]
+    },
+    {
+      "name": "module-cli",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 77.65,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "df50e3a7-34d5-46b4-9250-6478a97500b9"
+      ]
+    },
+    {
+      "name": "module-config",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 78.02,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "7cb6a70a-09ec-4f53-8b11-62cfa723c39e"
+      ]
+    },
+    {
+      "name": "module-full-aur",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 84.92,
+      "selected": [
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45",
+        "1da710f0-c5c6-4412-b297-0a4327ac16d7",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "13a53323-b937-47e7-b869-8f5d541bd37b"
+      ]
+    },
+    {
+      "name": "module-tests",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "single",
+      "latency_ms": 78.34,
+      "selected": [
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6"
+      ]
+    },
+    {
+      "name": "project-map",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "single",
+      "latency_ms": 60.71,
+      "selected": [
+        "ebd3326f-392a-4d98-bca0-4ec182a207e4",
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "13a53323-b937-47e7-b869-8f5d541bd37b",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a"
+      ]
+    },
+    {
+      "name": "abstain-xyzzy",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "abstention",
+      "latency_ms": 42.64,
+      "selected": []
+    },
+    {
+      "name": "abstain-quantum",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "abstention",
+      "latency_ms": 59.76,
+      "selected": []
+    },
+    {
+      "name": "abstain-kubernetes",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "abstention",
+      "latency_ms": 50.11,
+      "selected": []
+    },
+    {
+      "name": "abstain-react",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "abstention",
+      "latency_ms": 53.16,
+      "selected": []
+    },
+    {
+      "name": "abstain-rust",
+      "recall": 1.0,
+      "rr": 1.0,
+      "ndcg": 1.0,
+      "kind": "abstention",
+      "latency_ms": 82.03,
+      "selected": []
+    },
+    {
+      "name": "abstain-postgres",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "abstention",
+      "latency_ms": 55.39,
+      "selected": [
+        "9667facd-a479-4eb8-809c-56c16605d9b0",
+        "e06f1f40-71ec-408c-a316-ac731e9e1a45",
+        "a40f2c6c-d96a-4b78-8a90-9222e2d0a716",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a"
+      ]
+    },
+    {
+      "name": "abstain-nginx",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "abstention",
+      "latency_ms": 63.1,
+      "selected": [
+        "1da710f0-c5c6-4412-b297-0a4327ac16d7",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "abstain-redis",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "abstention",
+      "latency_ms": 52.62,
+      "selected": [
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057",
+        "7cb6a70a-09ec-4f53-8b11-62cfa723c39e"
+      ]
+    },
+    {
+      "name": "abstain-kafka",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "abstention",
+      "latency_ms": 51.81,
+      "selected": [
+        "b3cea951-baca-45b0-8e46-dceeecdc16d6",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "8b421eeb-1008-4c1f-ba61-a921a2d43057"
+      ]
+    },
+    {
+      "name": "abstain-terraform",
+      "recall": 0.0,
+      "rr": 0.0,
+      "ndcg": 0.0,
+      "kind": "abstention",
+      "latency_ms": 61.75,
+      "selected": [
+        "11edba01-88cb-45cd-9d53-c0a23b16ff9d",
+        "13a53323-b937-47e7-b869-8f5d541bd37b",
+        "e5ea9e0c-7414-48cd-96fd-eeec38f9c115",
+        "983c7237-ba35-4e71-86ab-25bb598f9311",
+        "33c3423a-d772-4edd-ba18-d1f2e2a5719a"
+      ]
+    }
+  ]
+}

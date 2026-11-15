@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 # Single source of truth for the on-disk schema. ``db`` imports this constant;
 # keeping a second copy here silently diverged (8 vs 9) and made every model
 # instance claim a schema it was not stored under.
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 14
 
 # Hard resource limits: an agent must not be able to persist an unbounded blob.
 LIMITS = {
@@ -218,6 +218,7 @@ class MemoryItem(BaseModel):
     verified_commit: str | None = Field(default=None, alias="verifiedCommit")
     valid_from: str | None = Field(default=None, alias="validFrom")
     valid_to: str | None = Field(default=None, alias="validTo")
+    event_time: str | None = Field(default=None, alias="eventTime")
     schema_version: int = Field(default=SCHEMA_VERSION, alias="schemaVersion")
     metadata: dict[str, Any] | None = None
 
@@ -236,6 +237,18 @@ class MemoryItem(BaseModel):
                 msg = "valid_to must be later than valid_from"
                 raise ValueError(msg)
         return self
+
+    @field_validator("event_time")
+    @classmethod
+    def _validate_event_time(cls, value: str | None) -> str | None:
+        if value is None or not str(value).strip():
+            return None
+        try:
+            datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError as exc:
+            msg = f"event_time must be an ISO timestamp: {exc}"
+            raise ValueError(msg) from exc
+        return str(value)
 
     @model_validator(mode="after")
     def _validate_type_specific_metadata(self) -> MemoryItem:

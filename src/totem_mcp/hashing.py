@@ -119,6 +119,59 @@ def hash_symbol(path: Path, symbol: str, text: str | None = None) -> str | None:
     return hash_content(normalize_body(body))
 
 
+def locate_symbol(
+    path: Path, symbol: str, text: str | None = None
+) -> tuple[int, int] | None:
+    """One-based inclusive line range for ``symbol``, or None if unresolved.
+
+    Python uses the AST so decorators and nested definitions are handled
+    correctly. Other languages fall back to the same indentation/brace scan
+    used for symbol-body hashing. This keeps refreshed evidence localized:
+    a moved symbol must not be rewritten as a whole-file range.
+    """
+    if not symbol:
+        return None
+    if text is None:
+        text = read_file_text(path)
+    if text is None:
+        return None
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        tree = None
+    if tree is not None:
+        for node in ast.walk(tree):
+            if isinstance(
+                node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+            ) and node.name == symbol:
+                start = min(
+                    [node.lineno, *(d.lineno for d in node.decorator_list)]
+                )
+                end = getattr(node, "end_lineno", None) or node.lineno
+                return start, end
+    lines = text.splitlines()
+    word = re.compile(r"\b" + re.escape(symbol) + r"\b")
+    for i, line in enumerate(lines):
+        if not (_SYMBOL_DEF_RE.match(line) and word.search(line)):
+            continue
+        if "{" in line:
+            depth = line.count("{") - line.count("}")
+            end = i
+            while depth > 0 and end + 1 < len(lines):
+                end += 1
+                depth += lines[end].count("{") - lines[end].count("}")
+            return i + 1, end + 1
+        indent = len(line) - len(line.lstrip())
+        end = i
+        while end + 1 < len(lines):
+            candidate = lines[end + 1]
+            if candidate.strip() and (len(candidate) - len(candidate.lstrip())) <= indent:
+                break
+            end += 1
+        return i + 1, end + 1
+    return None
+
+
 def check_staleness(
     path: Path,
     start_line: int,

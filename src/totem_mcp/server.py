@@ -17,19 +17,24 @@ from .eval_bench import auto_cases, evaluate, gate, load_cases
 from .hardening import harden_registry, tool_manifest
 from .markdown import export_markdown, import_markdown
 from .tools import (
+    memory_argument,
+    memory_aliases,
     memory_audit,
     memory_quality,
     memory_check_record,
     memory_consolidate,
+    memory_coverage,
     memory_create,
     memory_feedback,
     memory_feedback_list,
     memory_file_context,
     memory_history,
+    memory_identity,
     memory_heat,
     memory_induce_workflow,
     memory_maintenance,
     memory_profile,
+    memory_provenance,
     memory_relate,
     memory_relations,
     memory_rollup,
@@ -91,6 +96,10 @@ def memory_create_tool(
     scope: str | None = None,
     valid_from: str | None = None,
     valid_to: str | None = None,
+    event_time: str | None = None,
+    aliases: list[str] | None = None,
+    provenance: list[dict[str, Any]] | None = None,
+    link_to: str | None = None,
     supersedes_id: str | None = None,
     project: str | None = None,
     actor: str | None = None,
@@ -116,6 +125,10 @@ def memory_create_tool(
         scope: user, project, path, task — or JSON {"kind": "...", "value": "..."}
         valid_from: ISO timestamp when the claim starts being true
         valid_to: ISO timestamp when the claim stops being true
+        event_time: ISO timestamp when the described event happened
+        aliases: Alternate phrasings of the same claim
+        provenance: Source records with source_kind, source_id, method, unit_id
+        link_to: Existing memory id to link instead of creating a new item
         supersedes_id: ID of a memory this one replaces (marks it superseded)
         project: Optional project root path. Auto-detected from git root if omitted.
     """
@@ -138,6 +151,10 @@ def memory_create_tool(
                 scope=scope,
                 valid_from=valid_from,
                 valid_to=valid_to,
+                event_time=event_time,
+                aliases=aliases,
+                provenance=provenance,
+                link_to=link_to,
                 supersedes_id=supersedes_id,
                 actor=actor,
                 session=session,
@@ -200,6 +217,151 @@ def memory_relations_tool(id: str, project: str | None = None) -> str:
 
 
 @mcp.tool()
+def memory_aliases_tool(
+    action: str = "list",
+    item_id: str | None = None,
+    alias: str | None = None,
+    source: str | None = None,
+    limit: int = 200,
+    project: str | None = None,
+) -> str:
+    """Add or list alternate phrasings for a memory."""
+    with db_connection(project=project) as conn:
+        try:
+            return json.dumps(
+                memory_aliases(
+                    conn, action=action, item_id=item_id, alias=alias,
+                    source=source, limit=limit,
+                ),
+                indent=2,
+            )
+        except Exception as e:
+            return error_response(e)
+
+
+@mcp.tool()
+def memory_provenance_tool(
+    action: str = "list",
+    item_id: str | None = None,
+    source_kind: str | None = None,
+    source_id: str | None = None,
+    method: str | None = None,
+    unit_id: str = "",
+    evidence_hash: str | None = None,
+    observed_at: str | None = None,
+    metadata: dict | None = None,
+    project: str | None = None,
+) -> str:
+    """Add or list auditable sources for a memory."""
+    with db_connection(project=project) as conn:
+        try:
+            return json.dumps(
+                memory_provenance(
+                    conn, action=action, item_id=item_id,
+                    source_kind=source_kind, source_id=source_id,
+                    method=method, unit_id=unit_id,
+                    evidence_hash=evidence_hash, observed_at=observed_at,
+                    metadata=metadata,
+                ),
+                indent=2,
+            )
+        except Exception as e:
+            return error_response(e)
+
+
+@mcp.tool()
+def memory_coverage_tool(
+    action: str = "status",
+    source_kind: str | None = None,
+    source_id: str | None = None,
+    units: list[dict] | None = None,
+    extractor_version: str = "",
+    unit_id: str | None = None,
+    fingerprint: str | None = None,
+    metadata: dict | None = None,
+    project: str | None = None,
+) -> str:
+    """Derive or update the extraction coverage ledger for one source."""
+    with db_connection(project=project) as conn:
+        try:
+            return json.dumps(
+                memory_coverage(
+                    conn, action=action, source_kind=source_kind,
+                    source_id=source_id, units=units,
+                    extractor_version=extractor_version, unit_id=unit_id,
+                    fingerprint=fingerprint, metadata=metadata,
+                ),
+                indent=2,
+            )
+        except Exception as e:
+            return error_response(e)
+
+
+@mcp.tool()
+def memory_identity_tool(
+    action: str = "check",
+    statement: str | None = None,
+    title: str | None = None,
+    aliases: list[str] | None = None,
+    evidence_paths: list[str] | None = None,
+    entity_ids: list[str] | None = None,
+    duplicate_id: str | None = None,
+    canonical_id: str | None = None,
+    dry_run: bool = True,
+    reason: str | None = None,
+    limit: int = 5,
+    project: str | None = None,
+) -> str:
+    """Find likely duplicate claims, or merge a duplicate into a canonical."""
+    with db_connection(project=project) as conn:
+        try:
+            return json.dumps(
+                memory_identity(
+                    conn, action=action, statement=statement, title=title,
+                    aliases=aliases, evidence_paths=evidence_paths,
+                    entity_ids=entity_ids, duplicate_id=duplicate_id,
+                    canonical_id=canonical_id, dry_run=dry_run,
+                    reason=reason, limit=limit,
+                ),
+                indent=2,
+            )
+        except Exception as e:
+            return error_response(e)
+
+
+@mcp.tool()
+def memory_argument_tool(
+    action: str = "list",
+    conclusion_id: str | None = None,
+    premise_ids: list[str] | None = None,
+    kind: str = "entails",
+    source_episode: str | None = None,
+    valid_from: str | None = None,
+    valid_to: str | None = None,
+    metadata: dict[str, Any] | None = None,
+    argument_id: str | None = None,
+    apply: bool = True,
+    item_id: str | None = None,
+    project: str | None = None,
+) -> str:
+    """Create, list, delete, or simplify multi-premise arguments."""
+    with db_connection(project=project) as conn:
+        try:
+            return json.dumps(
+                memory_argument(
+                    conn, action=action, conclusion_id=conclusion_id,
+                    premise_ids=premise_ids, kind=kind,
+                    source_episode=source_episode, valid_from=valid_from,
+                    valid_to=valid_to, metadata=metadata,
+                    argument_id=argument_id, apply=apply, item_id=item_id,
+                ),
+                indent=2,
+            )
+        except Exception as e:
+            return error_response(e)
+
+
+@mcp.tool()
 def memory_history_tool(id: str, project: str | None = None) -> str:
     """Show the immutable timeline of a memory: created, updated fields, deleted."""
     with db_connection(project=project) as conn:
@@ -243,6 +405,8 @@ def memory_update_tool(
     metadata: dict[str, Any] | None = None,
     valid_from: str | None = None,
     valid_to: str | None = None,
+    event_time: str | None = None,
+    aliases: list[str] | None = None,
     project: str | None = None,
     actor: str | None = None,
     session: str | None = None,
@@ -265,6 +429,8 @@ def memory_update_tool(
         metadata: New metadata
         valid_from: New validity start (empty string clears it)
         valid_to: New validity end (empty string clears it)
+        event_time: New event time (empty string clears it)
+        aliases: Additional alternate phrasings
         project: Optional project root path. Auto-detected from git root if omitted.
     """
     with db_connection(project=project) as conn:
@@ -284,6 +450,8 @@ def memory_update_tool(
                 metadata=metadata,
                 valid_from=valid_from,
                 valid_to=valid_to,
+                event_time=event_time,
+                aliases=aliases,
                 actor=actor,
                 session=session,
                 request_id=request_id,
@@ -525,6 +693,7 @@ def memory_evidence_refresh_tool(
     ids: list[str] | None = None,
     dry_run: bool = True,
     repair_orphans: bool = False,
+    prune_orphaned: bool = False,
     project: str | None = None,
     actor: str | None = None,
 ) -> str:
@@ -534,7 +703,8 @@ def memory_evidence_refresh_tool(
             return json.dumps(
                 memory_evidence_refresh(
                     conn, ids=ids, dry_run=dry_run,
-                    repair_orphans=repair_orphans, actor=actor,
+                    repair_orphans=repair_orphans,
+                    prune_orphaned=prune_orphaned, actor=actor,
                 ),
                 indent=2,
             )
@@ -684,6 +854,8 @@ def memory_search_tool(
     as_of: str | None = None,
     include_expired: bool = False,
     include_file_state: bool = False,
+    include_derived: bool = False,
+    seed_ids: list[str] | None = None,
     project: str | None = None,
 ) -> str:
     """Hybrid tag + full-text search.
@@ -697,6 +869,8 @@ def memory_search_tool(
         as_of: Evaluate temporal validity at this ISO timestamp
         include_expired: Include memories outside their validity window
         include_file_state: Include operational file-state TLDRs (default false)
+        include_derived: Include generated module/session summaries (default false)
+        seed_ids: Extra candidate memory ids from clue search
         project: Optional project root path. Auto-detected from git root if omitted.
     """
     with db_connection(project=project) as conn:
@@ -711,6 +885,8 @@ def memory_search_tool(
                 as_of=as_of,
                 include_expired=include_expired,
                 include_file_state=include_file_state,
+                include_derived=include_derived,
+                seed_ids=seed_ids,
             )
             return json.dumps(result, indent=2)
         except Exception as e:

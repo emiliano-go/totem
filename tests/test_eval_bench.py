@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from totem_mcp.eval_bench import Case, evaluate, gate
+from totem_mcp.eval_bench import (
+    Case,
+    evaluate,
+    evaluate_ablation,
+    evaluate_sweep,
+    gate,
+)
 
 
 def _runner(case):
@@ -68,3 +74,31 @@ def test_abstention_failure_is_counted():
         lambda _case: {"abstained": False, "selectedIds": ["a"]},
     )
     assert report["abstention_accuracy"] == 0.0
+
+
+def test_sweep_reports_each_cutoff_and_new_metrics():
+    cases = [Case("a", expected=["a"])]
+
+    def runner(case):
+        return {"selectedIds": ["b", "a"]}
+
+    sweep = evaluate_sweep(cases, runner, [1, 2])
+    assert sweep["k=1"]["recall_at_1"] == 0.0
+    assert sweep["k=2"]["recall_at_2"] == 1.0
+    report = sweep["k=2"]
+    assert report["hit_at_1"] == 0.0
+    assert report["hit_at_10"] == 1.0
+    assert report["map"] > 0.0
+
+
+def test_ablation_reports_delta_from_full():
+    cases = [Case("a", expected=["a"])]
+
+    def runner(_case, variant):
+        return {"selectedIds": ["a"] if variant == "full" else ["b"]}
+
+    reports = evaluate_ablation(
+        cases, runner, {"full": "full", "no_lexical": "off"}, k=1,
+    )
+    assert reports["full"]["delta"]["recall"] == 0.0
+    assert reports["no_lexical"]["delta"]["recall"] == -1.0

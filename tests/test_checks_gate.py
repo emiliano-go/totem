@@ -75,7 +75,7 @@ def test_export_and_import_preserve_checks(fresh_db, tmp_path):
     item_id = _item(fresh_db)
     check = memory_check_record(fresh_db, item_id, "pytest", exit_code=0)
     export = memory_export(fresh_db)
-    assert export["format_version"] == 2
+    assert export["format_version"] == 3
     assert export["checks"][0]["id"] == check["id"]
 
     other = connect(db_path=tmp_path / "other-v2.db")

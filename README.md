@@ -55,7 +55,7 @@ The `npx` command auto-installs or upgrades the Python MCP server, pins its vers
 ## Features
 
 - **14 memory types** with type-specific metadata validation
-- **62 MCP tools** (core, typed wrappers, and memory maintenance)
+- **67 MCP tools** (core, typed wrappers, provenance, coverage, and memory maintenance)
 - **Staleness detection** via SHA256 content hashing on evidence
 - **Conflict detection** on overlapping evidence and contradictory claims
 - **Full-text search** via Turso FTS5
@@ -324,7 +324,7 @@ totem quality
 | `architecture` | Component mapping | `component`, `responsibility` |
 | `implementation` | Codebase facts | `subject`, `kind`, `path` |
 
-## MCP tools (62)
+## MCP tools (67)
 
 | Tool | Description |
 |------|-------------|
@@ -344,6 +344,11 @@ totem quality
 | `memory_import_tool` | Import memories from JSON (skips duplicates) |
 | `memory_gc_tool` | Purge terminal-state memories past retention (dry-run default) |
 | `memory_quality_tool` | Report signal ratio, provenance, stale evidence, conflicts, and digest composition |
+| `memory_aliases_tool` | Add or list alternate phrasings |
+| `memory_provenance_tool` | Add or list auditable sources |
+| `memory_coverage_tool` | Inspect or update the extraction coverage ledger |
+| `memory_identity_tool` | Find or merge duplicate claims |
+| `memory_argument_tool` | Create, list, or simplify multi-premise arguments |
 | `memory_workflow_tool` | Create or update a reusable procedure |
 | `memory_profile_tool` | Write one always-on user profile block |
 | `memory_graph_tool` | Show entities and the memories linked to them |
@@ -363,7 +368,7 @@ totem quality
 | `*_create` (14) | Typed wrappers for each memory type |
 | `flag_ambiguity` | Convenience wrapper for ambiguity creation |
 
-## CLI commands (41)
+## CLI commands (46)
 
 | Command | Description |
 |---------|-------------|
@@ -378,6 +383,11 @@ totem quality
 | `totem commands` | List command outcomes |
 | `totem resolve <ID>` | Mark conflict as resolved |
 | `totem search` | Full-text search |
+| `totem aliases` | List or add alternate phrasings |
+| `totem provenance` | List or add auditable sources |
+| `totem coverage` | Inspect or update extraction coverage |
+| `totem identity` | Find or merge duplicate claims |
+| `totem arguments` | Create, list, or simplify argument chains |
 | `totem export` | Export memories as JSON |
 | `totem import <FILE>` | Import memories from JSON |
 | `totem gc` | Purge terminal-state memories past retention (`--apply`) |

@@ -106,3 +106,20 @@ def test_empty_corpus_abstains(fresh_db):
     result = engineering_context(fresh_db, tags=["nothing"], task="nothing here")
     assert result["abstained"] is True
     assert result["context"] == ""
+
+
+def test_entity_match_is_a_candidate(fresh_db):
+    item = memory_create(
+        fresh_db,
+        type="architecture",
+        title="Queue engine",
+        statement="The queue engine owns retry scheduling.",
+        tags=["queue"],
+        metadata={
+            "component": "queue-engine",
+            "responsibility": "retry scheduling",
+        },
+    )
+    results = memory_search(fresh_db, "queue-engine", limit=5)
+    assert results[0]["id"] == item["id"]
+    assert "entity" in results[0]["reasons"]

@@ -3,62 +3,362 @@
     {
       "name": "coverage-ledger-decision",
       "query": "coverage ledger A009 disposition",
-      "expect": ["Coverage ledger complete"]
+      "expect": [
+        "Coverage ledger complete"
+      ]
     },
     {
       "name": "benign-false-positive-definition",
       "query": "benign false positive definition",
-      "expect": ["Benign false positive"]
+      "expect": [
+        "Benign false positive"
+      ]
     },
     {
       "name": "malicious-false-positive-definition",
       "query": "malicious false positive definition",
-      "expect": ["Malicious false positive"]
+      "expect": [
+        "Malicious false positive"
+      ]
     },
     {
       "name": "true-positive-evidence-bar",
       "query": "true positive evidence bar",
-      "expect": ["True positive"]
+      "expect": [
+        "True positive"
+      ]
     },
     {
       "name": "worker-module",
       "query": "worker queue scan store",
-      "expect": ["Module: trustsight-feed/worker"]
+      "expect": [
+        "Module: trustsight-feed/worker"
+      ]
     },
     {
       "name": "analysis-pipeline-module",
       "query": "analysis pipeline module",
-      "expect": ["Module: trustsight/src/trustsight/analysis/pipeline"]
+      "expect": [
+        "Module: trustsight/src/trustsight/analysis/pipeline"
+      ]
     },
     {
       "name": "benign-corpus-baseline",
       "query": "benign corpus coverage baseline",
-      "expect": ["Benign corpus coverage baseline"]
+      "expect": [
+        "Benign corpus coverage baseline"
+      ]
     },
     {
       "name": "libgit2-gotcha",
       "query": "libgit2 security gate failure",
-      "expect": ["libgit2 security gate fails"]
+      "expect": [
+        "libgit2 security gate fails"
+      ]
     },
     {
       "name": "mfp-fix-pr",
       "query": "MFP fix set PR 179",
-      "expect": ["MFP fix set shipped"]
+      "expect": [
+        "MFP fix set shipped"
+      ]
     },
     {
       "name": "codeql-alerts",
       "query": "CodeQL alerts allowlist assertion",
-      "expect": ["CodeQL alerts"]
+      "expect": [
+        "CodeQL alerts"
+      ]
     },
     {
       "name": "docs-information-architecture",
       "query": "docs information architecture sections",
-      "expect": ["Docs IA"]
+      "expect": [
+        "Docs IA"
+      ]
     },
     {
       "name": "unrelated-abstention",
       "query": "xyzzyplugh",
-      "tags": ["nonexistent"],
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "ssh-git-fetch",
+      "query": "SSH git fetch nobody systemd drop-in",
+      "expect": [
+        "All SSH git fetches fail due to nobody-owned systemd ssh drop-in"
+      ]
+    },
+    {
+      "name": "risk-band-source",
+      "query": "risk band score derivation",
+      "expect": [
+        "Never derive TrustSight risk band from score"
+      ]
+    },
+    {
+      "name": "core-pipeline",
+      "query": "TrustSight core analysis pipeline",
+      "expect": [
+        "TrustSight core analysis pipeline architecture"
+      ]
+    },
+    {
+      "name": "dependency-summary",
+      "query": "compact dependency summary publish",
+      "expect": [
+        "Publish a compact dependency summary, not full reports"
+      ]
+    },
+    {
+      "name": "uplot-build",
+      "query": "feed production build uplot",
+      "expect": [
+        "Feed production build blocked by missing uplot"
+      ]
+    },
+    {
+      "name": "recurring-rule-misreads",
+      "query": "AUR triage recurring rule misreads",
+      "expect": [
+        "Recurring TrustSight rule misreads seen in AUR alert triage"
+      ]
+    },
+    {
+      "name": "aur-triage-24h",
+      "query": "24h AUR alert triage result",
+      "expect": [
+        "24h AUR alert triage result: 0 TP, 9 BFP alerts, 19 MFP alerts"
+      ]
+    },
+    {
+      "name": "mfp-pr-179",
+      "query": "MFP fix set PR 179",
+      "expect": [
+        "MFP fix set shipped as PR #179 (signed, rebased on master)"
+      ]
+    },
+    {
+      "name": "libgit2-gate",
+      "query": "libgit2 security gate host",
+      "expect": [
+        "libgit2 security gate fails on this host (libgit2 1.9.4)"
+      ]
+    },
+    {
+      "name": "critical-path-key",
+      "query": "critical path verify primary key",
+      "expect": [
+        "Critical-path verify needs the primary key (signingkey with !)"
+      ]
+    },
+    {
+      "name": "gh-uv-sandbox",
+      "query": "gh uv sandbox caches",
+      "expect": [
+        "gh and uv fail under the sandbox unless caches are redirected"
+      ]
+    },
+    {
+      "name": "codeql-pr-181",
+      "query": "CodeQL alerts exact set allowlist",
+      "expect": [
+        "CodeQL alerts #39/#40 fixed by exact-set allowlist assertion (PR #181)"
+      ]
+    },
+    {
+      "name": "coverage-pr-182",
+      "query": "coverage ledger six upstream lanes",
+      "expect": [
+        "Coverage ledger complete: six upstream-lane rules dispositioned (PR #182)"
+      ]
+    },
+    {
+      "name": "state-lifecycles-docs",
+      "query": "state and lifecycles docs registry",
+      "expect": [
+        "State and Lifecycles docs registry and gate"
+      ]
+    },
+    {
+      "name": "docs-ia-six-sections",
+      "query": "docs IA six sections compatibility anchors",
+      "expect": [
+        "Docs IA: six sections, merged rule category pages, generated compatibility anchors"
+      ]
+    },
+    {
+      "name": "module-feed-test",
+      "query": "trustsight feed test module",
+      "expect": [
+        "Module: trustsight-feed/test"
+      ]
+    },
+    {
+      "name": "module-feed-worker",
+      "query": "trustsight feed worker module",
+      "expect": [
+        "Module: trustsight-feed/worker"
+      ]
+    },
+    {
+      "name": "module-docker",
+      "query": "trustsight docker module",
+      "expect": [
+        "Module: trustsight/docker"
+      ]
+    },
+    {
+      "name": "module-docs-reference",
+      "query": "trustsight docs reference module",
+      "expect": [
+        "Module: trustsight/docs/reference"
+      ]
+    },
+    {
+      "name": "module-scripts",
+      "query": "trustsight scripts module",
+      "expect": [
+        "Module: trustsight/scripts"
+      ]
+    },
+    {
+      "name": "module-calibration",
+      "query": "trustsight scripts calibration module",
+      "expect": [
+        "Module: trustsight/scripts/calibration"
+      ]
+    },
+    {
+      "name": "module-src",
+      "query": "trustsight src module",
+      "expect": [
+        "Module: trustsight/src/trustsight"
+      ]
+    },
+    {
+      "name": "module-pipeline",
+      "query": "trustsight analysis pipeline module",
+      "expect": [
+        "Module: trustsight/src/trustsight/analysis/pipeline"
+      ]
+    },
+    {
+      "name": "module-cli",
+      "query": "trustsight cli module",
+      "expect": [
+        "Module: trustsight/src/trustsight/cli"
+      ]
+    },
+    {
+      "name": "module-config",
+      "query": "trustsight config module",
+      "expect": [
+        "Module: trustsight/src/trustsight/config"
+      ]
+    },
+    {
+      "name": "module-full-aur",
+      "query": "trustsight full aur module",
+      "expect": [
+        "Module: trustsight/src/trustsight/full_aur"
+      ]
+    },
+    {
+      "name": "module-tests",
+      "query": "trustsight tests module",
+      "expect": [
+        "Module: trustsight/tests"
+      ]
+    },
+    {
+      "name": "project-map",
+      "query": "project memory map modules",
+      "expect": [
+        "Project memory map"
+      ]
+    },
+    {
+      "name": "abstain-xyzzy",
+      "query": "xyzzyplugh",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-quantum",
+      "query": "quantum chromodynamics lattice",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-kubernetes",
+      "query": "kubernetes ingress controller",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-react",
+      "query": "react useEffect cleanup",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-rust",
+      "query": "rust borrow checker lifetime",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-postgres",
+      "query": "postgres vacuum full",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-nginx",
+      "query": "nginx upstream keepalive",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-redis",
+      "query": "redis cluster failover",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-kafka",
+      "query": "kafka consumer rebalance",
+      "tags": [
+        "nonexistent"
+      ],
+      "abstain": true
+    },
+    {
+      "name": "abstain-terraform",
+      "query": "terraform state lock",
+      "tags": [
+        "nonexistent"
+      ],
       "abstain": true
     }
   ]

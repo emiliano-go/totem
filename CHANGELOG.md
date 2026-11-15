@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.12.0 (2026-11-15)
+
+### Provenance, coverage, and identity
+
+- **Schema v14.** Adds `event_time`, aliases, extraction coverage, source
+  provenance, and multi-premise argument chains. Existing databases migrate
+  in place.
+- **Coverage ledger.** `memory_coverage` records which session units were
+  extracted at which content fingerprint and extractor version, so dsh-totem
+  skips unchanged turns and reopens changed ones.
+- **Source provenance.** `memory_provenance` records session, file, command,
+  test, user, doc, or import sources with method and unit anchors.
+- **Aliases.** `memory_aliases` stores alternate phrasings and feeds a
+  separate retrieval leg and dense content text.
+- **Identity resolution.** `memory_identity` finds likely duplicates; merge
+  moves aliases, provenance, relations, entities, and checks, then supersedes
+  the duplicate with history.
+- **Event time.** `event_time` records when a described event happened,
+  separately from validity and ingestion time.
+
+### Retrieval and context
+
+- **Entity and alias legs.** Context candidates now fuse lexical, dense, path,
+  tag, relation, entity, alias, and argument signals.
+- **Entity hygiene.** File paths create file entities; heading and key symbols
+  are excluded; temporary paths and unlinked entities are cleaned.
+- **Tier admission.** Generated module and session summaries are `derived`
+  and stay out of default context and digest when curated knowledge exists.
+- **Optional decay.** `TOTEM_RANK_DECAY=on` applies a bounded recency/access
+  factor only to operational and episodic memories.
+- **Argument chains.** `memory_arguments` stores premises and a conclusion,
+  rejects cycles, deduplicates, and simplifies redundant `entails` chains.
+
+### dsh-totem
+
+- Turn coverage gate, provenance capture, task-conditioned digest, memory
+  touches, extraction hygiene rules, identity linking, clue queries, and a
+  protected-line compressor. Clues are off by default.
+
+### Evaluation
+
+- `totem eval --ks 5,10,20,50` and `--ablate` report recall, MRR, nDCG, MAP,
+  Hit@1/10, abstention, latency, and component deltas.
+- The TrustSight benchmark grows to 50 cases with a committed baseline.
+- Evidence refresh prunes orphaned file-state records only on explicit
+  request, and maintenance deduplicates file-state records by normalized path.
+
+### Repairs
+
+- Evidence refresh relocates symbols without voiding verification, reports
+  symbols it cannot relocate, and bounds orphan searches.
+- Quality stale counts are item-level, not evidence-level.
+- `benchmark` delegates to the shared evaluator instead of keeping a second
+  metric implementation.
+
 ## 0.11.0 (2026-11-15)
 
 ### Quality hardening

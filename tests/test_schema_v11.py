@@ -1,4 +1,4 @@
-"""Schema v12: validity, embeddings, feedback, heat, entities, and temporal edges."""
+"""Schema v13: validity, embeddings, heat, entities, aliases, and provenance."""
 
 from __future__ import annotations
 
@@ -16,11 +16,13 @@ from totem_mcp.tools import memory_create
 
 
 def test_schema_version_and_objects(fresh_db):
-    assert models.SCHEMA_VERSION == 12
+    assert models.SCHEMA_VERSION == 14
     columns = {
         row[1] for row in fresh_db.execute("PRAGMA table_info(memory_items)")
     }
-    assert {"valid_from", "valid_to", "access_count", "last_accessed_at"} <= columns
+    assert {
+        "valid_from", "valid_to", "access_count", "last_accessed_at", "event_time",
+    } <= columns
     relation_columns = {
         row[1] for row in fresh_db.execute("PRAGMA table_info(memory_relations)")
     }
@@ -33,6 +35,8 @@ def test_schema_version_and_objects(fresh_db):
     assert {
         "memory_embeddings", "memory_feedback",
         "memory_entities", "memory_entity_links",
+        "memory_aliases", "memory_coverage", "memory_provenance",
+        "memory_arguments", "memory_argument_premises", "memory_argument_history",
     } <= tables
 
 

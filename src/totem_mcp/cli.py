@@ -6,12 +6,16 @@ import json
 
 import click
 
+from . import __version__
 from .context import engineering_context
 from .benchmarks import load_cases, run_cases
-from .db import connect, db_connection, get_user_db_path, init_db
+from .db import connect, db_connection, get_user_db_path, init_db, rechain_history
 from .markdown import export_markdown, import_markdown
 from .tools import (
+    memory_argument,
+    memory_aliases,
     memory_audit,
+    memory_coverage,
     memory_quality,
     memory_check_record,
     memory_consolidate,
@@ -23,12 +27,14 @@ from .tools import (
     memory_gc,
     memory_get,
     memory_history,
+    memory_identity,
     memory_heat,
     memory_import,
     memory_induce_workflow,
     memory_list,
     memory_maintenance,
     memory_profile,
+    memory_provenance,
     memory_recent,
     memory_revalidate,
     memory_rollup,
@@ -47,7 +53,7 @@ from .tools import (
 
 
 @click.group()
-@click.version_option(package_name="totem-mcp")
+@click.version_option(version=__version__)
 @click.option("--project", default=None, help="Project root path (auto-detected from git if omitted)")
 @click.pass_context
 def cli(ctx: click.Context, project: str | None) -> None:
@@ -251,10 +257,13 @@ def check_cmd(
 
 
 @cli.command("audit")
+@click.option("--rechain", is_flag=True, help="Rebuild links after a schema migration.")
 @click.pass_context
-def audit(ctx: click.Context) -> None:
+def audit(ctx: click.Context, rechain: bool) -> None:
     """Verify the memory history hash chain."""
     with db_connection(project=ctx.obj.get("project")) as conn:
+        if rechain:
+            click.echo(json.dumps(rechain_history(conn), indent=2))
         result = memory_audit(conn)
         click.echo(json.dumps(result, indent=2))
         if not result["ok"]:
@@ -269,20 +278,220 @@ def quality(ctx: click.Context) -> None:
         click.echo(json.dumps(memory_quality(conn), indent=2))
 
 
+@cli.group("coverage")
+def coverage_group() -> None:
+    """Inspect or update the extraction coverage ledger."""
+
+
+@coverage_group.command("status")
+@click.option("--source-kind", required=True)
+@click.option("--source-id", required=True)
+@click.option("--extractor-version", default="")
+@click.option("--units", default="[]", help="JSON list of {unit_id,fingerprint}")
+@click.pass_context
+def coverage_status_cmd(
+    ctx: click.Context, source_kind: str, source_id: str,
+    extractor_version: str, units: str,
+) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(memory_coverage(
+            conn, action="status", source_kind=source_kind,
+            source_id=source_id, units=json.loads(units),
+            extractor_version=extractor_version,
+        ), indent=2))
+
+
+@coverage_group.command("mark")
+@click.option("--source-kind", required=True)
+@click.option("--source-id", required=True)
+@click.option("--unit-id", required=True)
+@click.option("--fingerprint", required=True)
+@click.option("--extractor-version", required=True)
+@click.pass_context
+def coverage_mark_cmd(
+    ctx: click.Context, source_kind: str, source_id: str,
+    unit_id: str, fingerprint: str, extractor_version: str,
+) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(memory_coverage(
+            conn, action="mark", source_kind=source_kind,
+            source_id=source_id, unit_id=unit_id,
+            fingerprint=fingerprint, extractor_version=extractor_version,
+        ), indent=2))
+
+
+@coverage_group.command("reset")
+@click.option("--source-kind", required=True)
+@click.option("--source-id", required=True)
+@click.pass_context
+def coverage_reset_cmd(
+    ctx: click.Context, source_kind: str, source_id: str,
+) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(memory_coverage(
+            conn, action="reset", source_kind=source_kind, source_id=source_id,
+        ), indent=2))
+
+
+@cli.group("aliases")
+def aliases_group() -> None:
+    """List or add alternate phrasings."""
+
+
+@aliases_group.command("list")
+@click.option("--id", "item_id", default=None)
+@click.option("--limit", default=200, type=int)
+@click.pass_context
+def aliases_list_cmd(ctx: click.Context, item_id: str | None, limit: int) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(
+            memory_aliases(conn, action="list", item_id=item_id, limit=limit),
+            indent=2,
+        ))
+
+
+@aliases_group.command("add")
+@click.argument("item_id")
+@click.argument("alias")
+@click.option("--source", default=None)
+@click.pass_context
+def aliases_add_cmd(
+    ctx: click.Context, item_id: str, alias: str, source: str | None,
+) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(memory_aliases(
+            conn, action="add", item_id=item_id, alias=alias, source=source,
+        ), indent=2))
+
+
+@cli.group("provenance")
+def provenance_group() -> None:
+    """List or add auditable sources."""
+
+
+@provenance_group.command("list")
+@click.option("--id", "item_id", default=None)
+@click.pass_context
+def provenance_list_cmd(ctx: click.Context, item_id: str | None) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(
+            memory_provenance(conn, action="list", item_id=item_id), indent=2,
+        ))
+
+
+@provenance_group.command("add")
+@click.argument("item_id")
+@click.option("--source-kind", required=True)
+@click.option("--source-id", required=True)
+@click.option("--method", required=True)
+@click.option("--unit-id", default="")
+@click.pass_context
+def provenance_add_cmd(
+    ctx: click.Context, item_id: str, source_kind: str,
+    source_id: str, method: str, unit_id: str,
+) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(memory_provenance(
+            conn, action="add", item_id=item_id, source_kind=source_kind,
+            source_id=source_id, method=method, unit_id=unit_id,
+        ), indent=2))
+
+
+@cli.group("identity")
+def identity_group() -> None:
+    """Find or merge duplicate memory claims."""
+
+
+@identity_group.command("check")
+@click.argument("statement")
+@click.option("--title", default=None)
+@click.option("--alias", "aliases", multiple=True)
+@click.pass_context
+def identity_check_cmd(
+    ctx: click.Context, statement: str, title: str | None,
+    aliases: tuple[str, ...],
+) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(memory_identity(
+            conn, action="check", statement=statement, title=title,
+            aliases=list(aliases),
+        ), indent=2))
+
+
+@identity_group.command("merge")
+@click.argument("duplicate_id")
+@click.argument("canonical_id")
+@click.option("--apply", "apply_", is_flag=True, help="Apply the merge.")
+@click.option("--reason", default=None)
+@click.pass_context
+def identity_merge_cmd(
+    ctx: click.Context, duplicate_id: str, canonical_id: str,
+    apply_: bool, reason: str | None,
+) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(memory_identity(
+            conn, action="merge", duplicate_id=duplicate_id,
+            canonical_id=canonical_id, dry_run=not apply_, reason=reason,
+        ), indent=2))
+
+
+@cli.group("arguments")
+def arguments_group() -> None:
+    """Create, list, or simplify multi-premise arguments."""
+
+
+@arguments_group.command("create")
+@click.option("--conclusion", "conclusion_id", required=True)
+@click.option("--premise", "premise_ids", multiple=True, required=True)
+@click.option("--kind", default="entails")
+@click.pass_context
+def arguments_create_cmd(
+    ctx: click.Context, conclusion_id: str, premise_ids: tuple[str, ...],
+    kind: str,
+) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(memory_argument(
+            conn, action="create", conclusion_id=conclusion_id,
+            premise_ids=list(premise_ids), kind=kind,
+        ), indent=2))
+
+
+@arguments_group.command("list")
+@click.option("--item", "item_id", default=None)
+@click.pass_context
+def arguments_list_cmd(ctx: click.Context, item_id: str | None) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(
+            memory_argument(conn, action="list", item_id=item_id), indent=2,
+        ))
+
+
+@arguments_group.command("simplify")
+@click.option("--apply", "apply_", is_flag=True)
+@click.pass_context
+def arguments_simplify_cmd(ctx: click.Context, apply_: bool) -> None:
+    with db_connection(project=ctx.obj.get("project")) as conn:
+        click.echo(json.dumps(
+            memory_argument(conn, action="simplify", apply=apply_), indent=2,
+        ))
+
+
 @cli.command("evidence-refresh")
 @click.option("--id", "ids", multiple=True, help="Only these memory ids.")
 @click.option("--apply", "apply_", is_flag=True, help="Apply repairs (default dry-run).")
 @click.option("--repair-orphans", is_flag=True, help="Replace uniquely matched orphan paths.")
+@click.option("--prune-orphaned", is_flag=True, help="Soft-delete orphaned file-state records.")
 @click.pass_context
 def evidence_refresh_cmd(
     ctx: click.Context, ids: tuple[str, ...], apply_: bool, repair_orphans: bool,
+    prune_orphaned: bool,
 ) -> None:
     """Re-hash evidence, relocate symbols, and report orphaned paths."""
     with db_connection(project=ctx.obj.get("project")) as conn:
         click.echo(json.dumps(
             memory_evidence_refresh(
                 conn, ids=list(ids) or None, dry_run=not apply_,
-                repair_orphans=repair_orphans,
+                repair_orphans=repair_orphans, prune_orphaned=prune_orphaned,
             ),
             indent=2,
         ))
@@ -476,6 +685,8 @@ def consolidate_cmd(
 @click.option("--out", default=None, help="Write the report to this path")
 @click.option("--baseline", default=None, type=click.Path(exists=True), help="Prior report to gate against")
 @click.option("--k", default=10, type=int)
+@click.option("--ks", default=None, help="Comma-separated cutoffs, e.g. 5,10,20,50")
+@click.option("--ablate", is_flag=True, help="Run retrieval component ablations")
 @click.option("--tolerance", default=0.02, type=float)
 @click.option("--p95", "p95_ms", default=2000.0, type=float)
 @click.pass_context
@@ -485,6 +696,8 @@ def eval_cmd(
     out: str | None,
     baseline: str | None,
     k: int,
+    ks: str | None,
+    ablate: bool,
     tolerance: float,
     p95_ms: float,
 ) -> None:
@@ -493,30 +706,72 @@ def eval_cmd(
 
     from .context import engineering_context
     from .db import get_all_items
-    from .eval_bench import auto_cases, evaluate, gate, load_cases
+    from .eval_bench import (
+        auto_cases, evaluate, evaluate_ablation, evaluate_sweep, gate, load_cases,
+    )
+    from .benchmarks import load_cases as load_benchmark_cases, run_cases
+    from .retrieval import RetrievalOptions
 
     with db_connection(project=ctx.obj.get("project")) as conn:
-        cases = load_cases(cases_file) if cases_file else auto_cases(get_all_items(conn))
-        report = evaluate(
-            cases,
-            lambda case: engineering_context(
+        raw_cases = load_benchmark_cases(cases_file) if cases_file else None
+        benchmark_format = bool(
+            raw_cases and any("expect" in case for case in raw_cases)
+        )
+        cases = (
+            None if benchmark_format
+            else (load_cases(cases_file) if cases_file else auto_cases(get_all_items(conn)))
+        )
+        def runner(case, options=None):
+            return engineering_context(
                 conn, tags=case.tags, task=case.task or None,
                 paths=case.paths or None,
                 as_of=case.as_of, include_expired=case.include_expired,
-            ),
-            k=k,
-        )
-        if baseline:
-            report["gate"] = gate(
-                json.loads(Path(baseline).read_text()), report, tolerance, p95_ms
+                retrieval_options=options,
             )
+
+        if benchmark_format:
+            if ablate or ks:
+                raise click.UsageError(
+                    "benchmark-format cases support --k only; use id-based cases for sweeps"
+                )
+            report = run_cases(conn, raw_cases, k=k)
+            if baseline:
+                report["gate"] = gate(
+                    json.loads(Path(baseline).read_text()), report, tolerance, p95_ms
+                )
+        elif ablate:
+            variants = {
+                "full": RetrievalOptions(),
+                "no_dense": RetrievalOptions(semantic=False),
+                "no_lexical": RetrievalOptions(lexical=False),
+                "no_path": RetrievalOptions(paths=False),
+                "no_tags": RetrievalOptions(tags=False),
+                "no_relations": RetrievalOptions(relations=False),
+                "no_aliases": RetrievalOptions(aliases=False),
+                "no_entities": RetrievalOptions(entities=False),
+                "decay_on": RetrievalOptions(decay=True),
+            }
+            report = evaluate_ablation(cases, runner, variants, k=k)
+        elif ks:
+            cutoffs = [
+                int(value) for value in ks.split(",") if value.strip()
+            ] or [k]
+            report = evaluate_sweep(cases, runner, cutoffs)
+        else:
+            report = evaluate(
+                cases, lambda case: runner(case), k=k,
+            )
+            if baseline:
+                report["gate"] = gate(
+                    json.loads(Path(baseline).read_text()), report, tolerance, p95_ms
+                )
         text = json.dumps(report, indent=2)
         if out:
             Path(out).write_text(text)
             click.echo(f"Wrote {out}")
         else:
             click.echo(text)
-        if report.get("gate") and not report["gate"]["ok"]:
+        if isinstance(report, dict) and report.get("gate") and not report["gate"]["ok"]:
             raise click.exceptions.Exit(1)
 
 
