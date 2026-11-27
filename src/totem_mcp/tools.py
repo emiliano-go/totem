@@ -3165,6 +3165,7 @@ def memory_prune_file_state(
     max_age_days: int = 14,
     paths: list[str] | None = None,
     dry_run: bool = True,
+    only_stale: bool = False,
 ) -> dict:
     """Remove stale operational file-state TLDRs.
 
@@ -3193,7 +3194,7 @@ def memory_prune_file_state(
             path == prefix or path.startswith(f"{prefix}/") or path.startswith(prefix)
             for prefix in prefixes
         )
-        if not scratch_match:
+        if not scratch_match and not (only_stale and paths is None and _is_file_state_item(item)):
             continue
         # File-state TLDRs may be pruned anywhere the caller named. Symbol
         # implementation notes are only pruned under scratch prefixes; a real
@@ -3202,6 +3203,22 @@ def memory_prune_file_state(
             item.type.value == "implementation" and paths is None
         ):
             continue
+        if only_stale:
+            stale = any(
+                check_staleness(
+                    Path(ev.path),
+                    ev.start_line,
+                    ev.end_line,
+                    ev.content_hash,
+                    symbol=ev.symbol,
+                    blob_hash=ev.blob_hash,
+                    symbol_hash=ev.symbol_hash,
+                    root=root,
+                )
+                for ev in item.evidence
+            )
+            if not stale:
+                continue
         try:
             updated = datetime.fromisoformat(str(item.updated_at).replace("Z", "+00:00"))
         except ValueError:

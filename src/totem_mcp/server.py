@@ -1311,6 +1311,7 @@ def memory_prune_file_state_tool(
     max_age_days: int = 14,
     paths: list[str] | None = None,
     dry_run: bool = True,
+    only_stale: bool = False,
     project: str | None = None,
 ) -> str:
     """Prune stale operational file-state TLDRs without touching durable memories.
@@ -1319,6 +1320,7 @@ def memory_prune_file_state_tool(
         max_age_days: Only items older than this many days (default 14).
         paths: Optional path prefixes; defaults to scratch/benchmark roots.
         dry_run: Report candidates without deleting (default true).
+        only_stale: Prune file-state items whose evidence hash no longer matches.
         project: Optional project root path. Auto-detected from git root if omitted.
     """
     try:
@@ -1326,6 +1328,7 @@ def memory_prune_file_state_tool(
             return json.dumps(
                 memory_prune_file_state(
                     conn, max_age_days=max_age_days, paths=paths, dry_run=dry_run,
+                    only_stale=only_stale,
                 ),
                 indent=2,
             )
