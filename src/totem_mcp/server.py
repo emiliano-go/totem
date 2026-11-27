@@ -33,6 +33,7 @@ from .tools import (
     memory_heat,
     memory_induce_workflow,
     memory_maintenance,
+    memory_prune_file_state,
     memory_profile,
     memory_provenance,
     memory_relate,
@@ -48,6 +49,7 @@ from .tools import (
     memory_gc,
     memory_get,
     memory_import,
+    memory_invalidate_paths,
     memory_list,
     memory_recent,
     memory_revalidate,
@@ -386,6 +388,33 @@ def memory_get_tool(id: str, include_evidence: bool = True, project: str | None 
             if result is None:
                 return not_found(f"Item {id} not found")
             return json.dumps(result, indent=2)
+    except Exception as e:
+        return error_response(e)
+
+
+@mcp.tool()
+def memory_invalidate_paths_tool(
+    paths: list[str],
+    reason: str = "source changed",
+    commit: str | None = None,
+    project: str | None = None,
+) -> str:
+    """Mark memories whose evidence for these paths changed.
+
+    Args:
+        paths: Changed file paths (absolute or project-relative).
+        reason: Why the paths changed.
+        commit: Commit containing the change, when available.
+        project: Optional project root path. Auto-detected from git root if omitted.
+    """
+    try:
+        with db_connection(project=project) as conn:
+            return json.dumps(
+                memory_invalidate_paths(
+                    conn, paths=paths, reason=reason, commit=commit,
+                ),
+                indent=2,
+            )
     except Exception as e:
         return error_response(e)
 
@@ -1275,6 +1304,33 @@ def memory_maintenance_tool(apply: bool = False, project: str | None = None) -> 
             return json.dumps(memory_maintenance(conn, apply=apply), indent=2)
         except Exception as e:
             return error_response(e)
+
+
+@mcp.tool()
+def memory_prune_file_state_tool(
+    max_age_days: int = 14,
+    paths: list[str] | None = None,
+    dry_run: bool = True,
+    project: str | None = None,
+) -> str:
+    """Prune stale operational file-state TLDRs without touching durable memories.
+
+    Args:
+        max_age_days: Only items older than this many days (default 14).
+        paths: Optional path prefixes; defaults to scratch/benchmark roots.
+        dry_run: Report candidates without deleting (default true).
+        project: Optional project root path. Auto-detected from git root if omitted.
+    """
+    try:
+        with db_connection(project=project) as conn:
+            return json.dumps(
+                memory_prune_file_state(
+                    conn, max_age_days=max_age_days, paths=paths, dry_run=dry_run,
+                ),
+                indent=2,
+            )
+    except Exception as e:
+        return error_response(e)
 
 
 @mcp.tool()

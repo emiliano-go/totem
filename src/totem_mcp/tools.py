@@ -479,6 +479,83 @@ def memory_get(
 
 
 @atomic
+def memory_invalidate_paths(
+    conn: turso.Connection,
+    paths: list[str],
+    reason: str = "source changed",
+    commit: str | None = None,
+    actor: str | None = None,
+) -> dict:
+    """Mark memories whose evidence for these paths changed.
+
+    This is a targeted, non-destructive invalidation: the item stays readable
+    but becomes ``potentially_stale`` so a broad search cannot present it as a
+    current fact. A write to the same content does not invalidate anything.
+    """
+    root = project_root(conn)
+    wanted: set[str] = set()
+    for raw in paths:
+        path = Path(str(raw))
+        if root is not None:
+            try:
+                path = path.resolve().relative_to(Path(root).resolve())
+            except ValueError:
+                path = path.resolve()
+        wanted.add(path.as_posix())
+
+    checked = 0
+    marked: list[str] = []
+    for item in get_all_items(conn):
+        if item.status.value == "deleted":
+            continue
+        matched = False
+        stale = False
+        for ev in item.evidence:
+            ev_path = Path(ev.path)
+            if root is not None:
+                try:
+                    ev_path = ev_path.resolve().relative_to(Path(root).resolve())
+                except ValueError:
+                    ev_path = ev_path.resolve()
+            if ev_path.as_posix() not in wanted:
+                continue
+            matched = True
+            if check_staleness(
+                Path(ev.path),
+                ev.start_line,
+                ev.end_line,
+                ev.content_hash,
+                symbol=ev.symbol,
+                blob_hash=ev.blob_hash,
+                symbol_hash=ev.symbol_hash,
+                root=root,
+            ):
+                stale = True
+                break
+        if not matched:
+            continue
+        checked += 1
+        if not stale or item.status.value != "active":
+            continue
+        update_item_row(
+            conn,
+            item.id,
+            {"status": MemoryStatus.POTENTIALLY_STALE.value, "updated_at": _now()},
+        )
+        insert_history(
+            conn,
+            item.id,
+            "evidence_invalidated",
+            reason=reason,
+            new_value=commit,
+            source="memory_invalidate_paths",
+            actor=actor,
+        )
+        marked.append(item.id)
+    return {"paths": sorted(wanted), "checked": checked, "marked": marked, "count": len(marked)}
+
+
+@atomic
 @idempotent
 def memory_update(
     conn: turso.Connection,
@@ -2029,6 +2106,8 @@ def memory_search(
     as_of: str | None = None,
     include_expired: bool = False,
     include_file_state: bool = False,
+    include_derived: bool = False,
+    seed_ids: list[str] | None = None,
 ) -> list[dict]:
     """Hybrid lexical and dense search over the whole memory corpus."""
     from .context import _parse_as_of
@@ -2051,6 +2130,8 @@ def memory_search(
             continue
         if not include_file_state and _is_file_state_item(item):
             continue
+        if not include_derived and (item.metadata or {}).get("generated") is True:
+            continue
         score = (
             0.38 * candidate.fused
             + 0.15 * candidate.lexical
@@ -2061,6 +2142,25 @@ def memory_search(
             + 0.08 * candidate.entity
             + 0.03 * candidate.argument
         )
+        # Durable knowledge outranks operational file state on an equal
+        # lexical match. File-state items are filtered below by default, but
+        # symbol/implementation records are still operational enough to crowd
+        # real decisions out of the top of a broad query.
+        memory_class = _memory_class(item.type.value, item.metadata)
+        provenance_tier = _provenance_tier(item)
+        score += {
+            "core": 0.12,
+            "semantic": 0.10,
+            "procedural": 0.04,
+            "episodic": 0.0,
+            "operational": -0.08,
+        }.get(memory_class, 0.0)
+        score += {
+            "verified": 0.08,
+            "curated": 0.05,
+            "derived": -0.03,
+            "operational": -0.05,
+        }.get(provenance_tier, 0.0)
         score *= candidate.decay
         ranked.append((score, candidate))
     ranked.sort(key=lambda pair: pair[0], reverse=True)
@@ -3056,6 +3156,77 @@ def memory_maintenance(conn: turso.Connection, apply: bool = False) -> dict:
         "arguments": simplify_arguments(conn, apply=apply),
         "decay": memory_decay(conn, dry_run=not apply),
         "consolidate": memory_consolidate(conn, apply=apply),
+    }
+
+
+@atomic
+def memory_prune_file_state(
+    conn: turso.Connection,
+    max_age_days: int = 14,
+    paths: list[str] | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Remove stale operational file-state TLDRs.
+
+    File-state memories are a cache, not durable knowledge. This prune is
+    scoped to operational file-state items only, so decisions, gotchas, and
+    architecture records are never touched. ``paths`` limits the prune to
+    matching path prefixes; omitted means the known scratch/benchmark roots.
+    """
+    root = project_root(conn)
+    prefixes = [str(path).replace("\\", "/").strip("/") for path in (paths or [
+        ".spike", ".tmp-", "bench/runs", "designs", "research",
+    ])]
+    cutoff = datetime.now(timezone.utc) - timedelta(days=max(0, max_age_days))
+    candidates: list[dict] = []
+    for item in get_all_items(conn):
+        metadata = item.metadata or {}
+        path = str(metadata.get("path") or "").replace("\\", "/")
+        if path.startswith("./"):
+            path = path[2:]
+        if root is not None and Path(path).is_absolute():
+            try:
+                path = Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
+            except ValueError:
+                pass
+        scratch_match = any(
+            path == prefix or path.startswith(f"{prefix}/") or path.startswith(prefix)
+            for prefix in prefixes
+        )
+        if not scratch_match:
+            continue
+        # File-state TLDRs may be pruned anywhere the caller named. Symbol
+        # implementation notes are only pruned under scratch prefixes; a real
+        # source symbol is durable implementation knowledge.
+        if not _is_file_state_item(item) and not (
+            item.type.value == "implementation" and paths is None
+        ):
+            continue
+        try:
+            updated = datetime.fromisoformat(str(item.updated_at).replace("Z", "+00:00"))
+        except ValueError:
+            updated = datetime.now(timezone.utc)
+        if updated > cutoff:
+            continue
+        candidates.append({"id": item.id, "path": path, "updatedAt": item.updated_at})
+
+    removed: list[str] = []
+    if not dry_run:
+        for entry in candidates:
+            soft_delete(conn, entry["id"])
+            insert_history(
+                conn, entry["id"], "file_state_pruned",
+                reason=f"older than {max_age_days} days",
+                source="memory_prune_file_state",
+            )
+            removed.append(entry["id"])
+    return {
+        "dry_run": dry_run,
+        "maxAgeDays": max_age_days,
+        "paths": prefixes,
+        "count": len(candidates),
+        "removed": removed,
+        "items": candidates[:200],
     }
 
 

@@ -102,6 +102,31 @@ def test_search_is_hybrid_and_scored(fresh_db):
     assert "lexical" in results[0]["reasons"] or "dense" in results[0]["reasons"]
 
 
+def test_durable_memory_outranks_operational_noise(fresh_db):
+    operational = memory_create(
+        fresh_db,
+        type="observation",
+        title="Queue retry policy old implementation note",
+        statement="Queue retry policy old implementation note for the worker.",
+        tags=["queue", "retry"],
+        metadata={"memoryClass": "operational", "observation": "old implementation note"},
+    )
+    durable = memory_create(
+        fresh_db,
+        type="decision",
+        title="Queue retry policy",
+        statement="Failed deliveries retry with exponential backoff.",
+        tags=["queue", "retry"],
+        metadata={"rationale": "A bounded exponential backoff prevents a retry storm."},
+    )
+
+    results = memory_search(fresh_db, "queue retry policy", limit=5)
+    ids = [result["id"] for result in results]
+    assert durable["id"] in ids
+    assert operational["id"] in ids
+    assert ids.index(durable["id"]) < ids.index(operational["id"])
+
+
 def test_empty_corpus_abstains(fresh_db):
     result = engineering_context(fresh_db, tags=["nothing"], task="nothing here")
     assert result["abstained"] is True
